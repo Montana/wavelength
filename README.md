@@ -12,7 +12,8 @@ This is version 0.1, an early version. Expect some rough edges.
 
 ![The packet list, with one web request selected and taken apart below it](docs/packets.png)
 
-The traffic in these pictures is invented.
+Every packet gets a line in the list. Select one to see it taken apart underneath, with its fields on the left and its raw
+bytes on the right. The traffic in all of these pictures is invented.
 
 ## Getting started
 
@@ -58,6 +59,10 @@ own. Follow stream puts a whole conversation back together. The Connections and 
 network and how much, and you can export all of that as a report.
 
 ![Traffic over time and by protocol](docs/statistics.png)
+
+The Statistics tab draws traffic over time, with received data above the line and sent data below it, and splits it up by
+protocol. The Connections tab groups the same traffic by who your Mac was talking to, with the busiest address first. Open
+a row to see each connection on its own.
 
 ![Connections, grouped by address](docs/connections.png)
 
