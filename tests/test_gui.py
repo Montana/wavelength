@@ -16,7 +16,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tests")]
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import make_sample as ms  # noqa: E402
-from wavelength import app as gui, capfile, capture, engine, rules_view, theme, tools_view  # noqa: E402
+from wavelength import app as gui, capfile, capture, engine, history, menubar, rules_view, theme, tools_view  # noqa: E402
 
 faulthandler.dump_traceback_later(100, exit=True)  # A window waiting for a click would hang the tests.
 qt = QApplication.instance() or QApplication([])
@@ -532,6 +532,66 @@ class Window(unittest.TestCase):
         self.assertFalse(again.history.settings["on"] or again.summary.keep.isChecked())
         again.close()
         self.assertEqual(self.warnings, [])
+
+    def test_menu_bar(self):
+        w, menu = self.w, self.w.menubar
+        self.assertFalse(menu.on)  # The offscreen screen has no menu bar.
+        self.load()
+        with mock.patch.object(gui.MenuBar, "on", True), mock.patch.object(w.capture, "stop"), \
+                mock.patch.object(w.capture, "running", True), mock.patch.object(w.awake, "set"):
+            w.tick()
+            self.assertEqual((menu.toggle.text(), "is capturing" in menu.icon.toolTip()), ("Stop capture", True))
+            with mock.patch.object(w, "ask_background", return_value=False):
+                w.close()
+            self.assertTrue(w.isVisible())  # Cancel keeps the window.
+            w.told = True
+            w.close()
+            self.assertEqual((w.isVisible(), w.quitting, w.timer.isActive()), (False, False, True))
+            w.app_state(gui.Qt.ApplicationState.ApplicationActive)  # A click on the Dock icon.
+            self.assertTrue(w.isVisible())
+            w.close()
+            type(w).warn(w, "Problem", "It must not stay hidden.")
+            self.assertTrue(w.isVisible())
+            for box in w.findChildren(gui.QMessageBox):
+                box.close()
+            w.close()
+            # Quit in the Dock asks about unsaved packets, and Cancel keeps everything as it was.
+            w.unsaved = True
+            with mock.patch.object(gui.QMessageBox, "question", return_value=gui.Buttons.Cancel) as asked:
+                e = gui.QEvent(gui.QEvent.Type.Quit)
+                self.assertTrue(w.eventFilter(qt, e))
+            self.assertEqual((asked.call_count, e.isAccepted(), w.isVisible(), w.quitting), (1, False, True, False))
+        w.tick()
+        self.assertEqual(menu.toggle.text(), "Start capture")
+        w.unsaved = False
+        self.assertFalse(w.eventFilter(qt, gui.QEvent(gui.QEvent.Type.Quit)))
+        self.assertTrue(w.quitting)
+        w.close()
+        self.assertFalse(w.isVisible())
+
+    def test_menu_bar_totals_and_setting(self):
+        w, menu = self.w, self.w.menubar
+        menu.opened()
+        self.assertEqual((menu.state.text(), menu.today.text()), ("Not capturing", "Nothing captured today"))
+        w.history._store(history.day_of(time.time()), [history.Use("Safari", "a.example", "", 2_000_000, 1000, 1)], 5)
+        menu.opened()
+        self.assertEqual(menu.today.text(), "Today: 2.0 MB received, 1.0 KB sent")
+        w.history.settings["on"] = False
+        menu.opened()
+        self.assertFalse(menu.today.isVisible())
+        w.set_menubar()
+        again = gui.MainWindow(w.rules.path)
+        self.assertFalse(again.menubar.wanted)
+        again.close()
+
+    def test_macos_is_told_about_the_capture(self):
+        a = menubar.Awake()
+        a.set(True)
+        token = a.token
+        a.set(True)
+        self.assertEqual((bool(token), a.token), (True, token))
+        a.set(False)
+        self.assertIsNone(a.token)
 
     def test_look_and_limit(self):
         w = self.w

@@ -23,6 +23,7 @@ from .filters import FilterError, compile_filter, quote
 from .gate import Gate
 from .geo import CREDIT, CREDIT_URL, GEO
 from .history import History
+from .menubar import Awake, MenuBar
 from .names import BOOK
 from .panels import Calls, FindBar, StatTable
 from .rules import Rules
@@ -107,13 +108,19 @@ class MainWindow(QMainWindow):
         self.loading, self.load_result, self.title = None, None, ""
         self.asking = None
         self.resize(1240, 800)
+        self.started = False
+        self.quitting, self.told, self.awake = False, settings.get("told") is True, Awake()
         self._build()
+        self.menubar = MenuBar(self, settings.get("menubar") is not False)
         self._menus()
+        app = QApplication.instance()
+        app.installEventFilter(self)
+        app.applicationStateChanged.connect(self.app_state)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(250)
         self.slow = QTimer(self)
-        self.slow.timeout.connect(self.refresh_tab)
+        self.slow.timeout.connect(lambda: self.isVisible() and self.refresh_tab())
         self.slow.start(1000)
         self.saver = QTimer(self)
         self.saver.timeout.connect(self.save_known)
@@ -291,7 +298,7 @@ class MainWindow(QMainWindow):
         add(m, "Export report…", self.export_report, "Ctrl+Shift+E")
         add(m, "Scheduled reports…", self.report_settings)
         m.addSeparator()
-        add(m, "Quit", self.close, "Ctrl+Q").setMenuRole(QAction.MenuRole.QuitRole)
+        add(m, "Quit", self.quit, "Ctrl+Q").setMenuRole(QAction.MenuRole.QuitRole)
         m = self.menuBar().addMenu("Capture")
         add(m, "Start or stop", self.toggle, "Ctrl+E")
         add(m, "Follow stream", self.follow_selected, "Ctrl+Shift+F")
@@ -320,6 +327,9 @@ class MainWindow(QMainWindow):
             a.setCheckable(True)
             a.setChecked(mode == self.look)
             group.addAction(a)
+        a = add(m, "Menu bar icon", self.set_menubar)
+        a.setCheckable(True)
+        a.setChecked(self.menubar.wanted)
         for i, name in enumerate(("Summary", "Packets", "Connections", "Statistics", "Rules", "Calls")):
             add(m, name, lambda i=i: self.tabs.setCurrentIndex(i), "Ctrl+%d" % (i + 1))
 
@@ -546,7 +556,8 @@ class MainWindow(QMainWindow):
         try:
             store.save(self.settings_path, {"log": self.log.settings, "watch": self.watch.settings,
                                             "report": self.schedule.settings, "keys": self.keys.path,
-                                            "remote": self.remote, "history": self.history.settings, "packets": self.engine.limit, "look": self.look})
+                                            "remote": self.remote, "history": self.history.settings, "packets": self.engine.limit, "look": self.look,
+                                            "menubar": self.menubar.wanted, "told": self.told})
         except OSError as e:
             self.warn("The settings were not saved", str(e))
 
@@ -601,6 +612,7 @@ class MainWindow(QMainWindow):
     def may_discard(self):
         if not self.unsaved or not self.engine.stats.totals["packets"] or self.log.complete:
             return True  # Nothing is lost if every packet is in the log files.
+        self.reveal()
         b = QMessageBox.question(self, "Save captured packets?",
                                  "The packets you captured have not been saved. They will be lost if you go on.",
                                  Buttons.Save | Buttons.Discard | Buttons.Cancel, Buttons.Save)
@@ -789,6 +801,8 @@ class MainWindow(QMainWindow):
     def show_state(self):
         e, c = self.engine, self.capture
         self.start_button.setText("Stop capture" if c.running else "Start capture")
+        self.awake.set(c.running)
+        self.menubar.show_state()
         for w in (self.iface, self.promisc):
             w.setEnabled(not c.running)
         self.setWindowTitle("Wavelength" + (": " + self.title if self.title else ""))
@@ -1060,17 +1074,91 @@ class MainWindow(QMainWindow):
         return w
 
     def warn(self, title, text):
+        if self.hidden():
+            self.reveal()
         box = QMessageBox(QMessageBox.Icon.Warning, title, title, Buttons.Ok, self)
         box.setInformativeText(text)
         box.open()
 
+    # ---- closing, and the menu bar ----
     def closeEvent(self, e):
-        self.capture.stop()
-        if self.may_discard():
-            self.shutdown()
+        if not self.quitting and self.capture.running and self.menubar.on:
+            e.ignore()
+            if self.told or self.ask_background():
+                self.hide()
+            return
+        if self.finish():
             e.accept()
+            QTimer.singleShot(0, QApplication.instance().quit)
         else:
             e.ignore()
+
+    def ask_background(self):
+        """The first time, say what closing the window does."""
+        box = QMessageBox(QMessageBox.Icon.Question, "Keep capturing?", "Keep capturing with the window closed?", parent=self)
+        box.setInformativeText("Wavelength stays in the menu bar, where you can open it again, stop the capture or quit.")
+        keep = box.addButton("Keep capturing", QMessageBox.ButtonRole.AcceptRole)
+        leave = box.addButton("Quit", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(Buttons.Cancel)
+        box.setDefaultButton(keep)
+        box.exec()
+        if box.clickedButton() is leave:
+            QTimer.singleShot(0, self.quit)
+        elif box.clickedButton() is keep:
+            self.told = True
+            self.save_settings()
+            return True
+        return False
+
+    def finish(self):
+        """Stop and store everything. False if the user wants to stay."""
+        if self.quitting:
+            return True
+        if self.capture.running:
+            self.capture.stop()
+            self.end_live()
+        if not self.may_discard():
+            return False
+        self.quitting = True
+        self.shutdown()
+        return True
+
+    def quit(self):
+        if self.finish():
+            self.close()
+            QApplication.instance().quit()
+
+    def eventFilter(self, thing, e):
+        """Quit in the Dock and logging out come in here. Without this they would only hide the window."""
+        if e.type() == QEvent.Type.Quit and thing is QApplication.instance() and not self.finish():
+            e.ignore()
+            return True
+        return False
+
+    def hidden(self):
+        return self.started and not self.isVisible()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.started = True
+
+    def reveal(self):
+        if not self.isVisible():
+            self.show()
+            self.refresh_tab()
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.raise_()
+        self.activateWindow()
+
+    def app_state(self, state):
+        """A click on the Dock icon brings the window back."""
+        if state == Qt.ApplicationState.ApplicationActive and self.hidden() and not self.quitting and not any(
+                w.isVisible() for w in QApplication.topLevelWidgets() if w.isWindow() and not isinstance(w, QMenu)):
+            self.reveal()
+
+    def set_menubar(self):
+        self.menubar.set(not self.menubar.wanted)
+        self.save_settings()
 
     def shutdown(self):
         self.capture.stop()
@@ -1080,6 +1168,9 @@ class MainWindow(QMainWindow):
             self.logs_window.stopping.set()
         for t in (self.timer, self.slow, self.saver, self.adder, self.typing):
             t.stop()
+        self.awake.set(False)
+        self.menubar.icon.hide()
+        QApplication.instance().removeEventFilter(self)
         self.history.close()
 
 
@@ -1109,7 +1200,8 @@ def main():
         w.warn("Your old settings were not loaded", problem)
     # Python can run this handler in the middle of a repaint, where closing the window crashes Qt.
     # The zero timer puts it off until the event loop is free.
-    signal.signal(signal.SIGINT, lambda *_: QTimer.singleShot(0, w.close))
+    signal.signal(signal.SIGINT, lambda *_: QTimer.singleShot(0, w.quit))
+    app.setQuitOnLastWindowClosed(False)  # The main window decides, since it can live in the menu bar.
     w.show()
     args = [a for a in app.arguments()[1:] if not a.startswith("-")]
     if args:

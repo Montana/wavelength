@@ -56,6 +56,10 @@ devices, and macOS asks for your password. That permission lasts until you resta
 under your account can capture packets too. Wavelength itself never runs as root. To take the permission back sooner, run
 `sudo chown root /dev/bpf*`.
 
+You can close the window while a capture runs. Wavelength then stays in the menu bar and keeps counting, and its menu shows
+today's total, stops the capture or opens the window again. If you would rather have closing the window quit, turn off
+View > Menu bar icon.
+
 Please only capture on networks that you own or have permission to monitor. On Wi-Fi you will mostly see your own Mac's
 traffic, because access points keep other devices' traffic apart. To watch another Mac or a Linux machine, use Capture >
 Capture on another computer, which runs `tcpdump` there over SSH.
