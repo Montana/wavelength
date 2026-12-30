@@ -112,7 +112,7 @@ def _ethernet(d):
 
 def _ethertype(d, et, i):
     for _ in range(4):
-        if et not in (0x8100, 0x88A8):
+        if et not in (0x8100, 0x88A8, 0x9100, 0x9200):
             break
         et = u16(d.b, i + 2)
         d.layer("VLAN")
@@ -121,6 +121,19 @@ def _ethertype(d, et, i):
         _ip(d, i)
     elif et == 0x0806:
         _arp(d, i)
+    elif et in (0x8847, 0x8848):
+        d.layer("MPLS")
+        d.info = "Label %d" % (u32(d.b, i) >> 12)
+        while not d.b[i + 2] & 1:  # The last label is marked.
+            i += 4
+        if d.b[i + 4] >> 4 in (4, 6):
+            _ip(d, i + 4)
+    elif et == 0x8864:
+        d.layer("PPPoE")
+        kind = u16(d.b, i + 6)
+        d.info = "PPP protocol 0x%04x" % kind
+        if kind in (0x21, 0x57):
+            _ip(d, i + 8)
     else:
         d.info = "EtherType 0x%04x" % et
         if et in ETHERTYPES:
@@ -130,6 +143,10 @@ def _ethertype(d, et, i):
 def _arp(d, i):
     b = d.b
     d.layer("ARP")
+    if b[i + 4] != 6 or b[i + 5] != 4:
+        u16(b, i + 6)
+        d.info = "For addresses that are not Ethernet and IPv4"
+        return
     d.src, d.dst = ip4(b, i + 14), ip4(b, i + 24)
     d.info = "%s is at %s" % (d.src, mac(b, i + 8)) if u16(b, i + 6) == 2 else \
         "Who has %s? Tell %s" % (d.dst, d.src)
@@ -242,6 +259,9 @@ def _tcp_app(d, i):
         _tls(d, i)
     elif b[i:i + 10].startswith(SIP_STARTS) and _sip(d, i):
         pass
+    elif b"RTSP/1." in b[i:i + 300] and (text := protocols.rtsp(b, i, d.end)):
+        d.layer("RTSP")
+        d.info = text
     elif head.startswith(HTTP_STARTS):
         _http(d, i, "HTTP")
     elif head.startswith(b"SSH-"):
@@ -251,6 +271,9 @@ def _tcp_app(d, i):
         _dns(d, i + 2, "DNS")
     else:
         _other(d, i, protocols.TCP)
+
+
+QUIC_VERSIONS = {1, 0x6B3343CF}
 
 
 def _udp_app(d, i):
@@ -267,15 +290,15 @@ def _udp_app(d, i):
         _dhcp(d, i)
     elif 1900 in ports and b[i:i + 10].startswith(HTTP_STARTS):
         _http(d, i, "SSDP")
-    elif 123 in ports and d.end - i >= 48:
+    elif 123 in ports and d.end - i >= (12 if b[i] & 7 > 5 else 48):
         d.layer("NTP")
-        d.info = {3: "Client", 4: "Server", 5: "Broadcast"}.get(b[i] & 7, "Mode %d" % (b[i] & 7)) + \
+        d.info = {3: "Client", 4: "Server", 5: "Broadcast", 6: "Control", 7: "Private"}.get(b[i] & 7, "Mode %d" % (b[i] & 7)) + \
             ", version %d" % ((b[i] >> 3) & 7)
     elif d.end - i >= 20 and b[i] < 4 and u32(b, i + 4) == 0x2112A442:
         d.layer("STUN")
         d.info = {0x001: "Binding request", 0x101: "Binding response"}.get(
             u16(b, i), "Message 0x%04x" % u16(b, i))
-    elif 443 in ports and b[i] & 0x40:
+    elif 443 in ports and b[i] & 0x40 or b[i] & 0x80 and d.end - i > 20 and b[i + 5] <= 20 and u32(b, i + 1) in QUIC_VERSIONS:
         d.layer("QUIC")
         kind = ("Initial", "0-RTT", "Handshake", "Retry")[(b[i] >> 4) & 3] if b[i] & 0x80 else "Protected data"
         d.info = "%s, %d bytes" % (kind, d.end - i)

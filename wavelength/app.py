@@ -8,8 +8,8 @@ import threading
 import time
 
 import shiboken6
-from PySide6.QtCore import QProcess, Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QIcon, QKeySequence
+from PySide6.QtCore import QEvent, QProcess, Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication, QIcon, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog,
                                QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton,
                                QSplitter, QTableView, QTabWidget, QToolBar, QVBoxLayout, QWidget)
@@ -35,6 +35,8 @@ from .watch import Watch
 
 LOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logo.png")
 SAMPLE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "samples", "sample.pcap")
+KEEP = (50_000, 100_000, 250_000, 500_000)  # Choices for how many packets stay in memory.
+PER_PACKET = 2200  # Bytes of memory, measured with mostly full-size packets.
 SUMMARY, PACKETS, CONNS, STATS, RULES, CALLS = range(6)  # The tabs.
 FILTER_HELP = """<p style='white-space:pre'><b>Filter examples</b>
 443                                    a port
@@ -75,6 +77,9 @@ class MainWindow(QMainWindow):
             self.log = DiskLog({"folder": os.path.join(folder, "Logs"), **settings.get("log", {})})
         except (LogError, TypeError) as e:
             self.log, trouble = DiskLog({"folder": os.path.join(folder, "Logs")}), str(e)
+        self.engine.limit = settings.get("packets") if settings.get("packets") in KEEP else 0
+        self.look = settings.get("look") if settings.get("look") in dict(theme.MODES).values() else "auto"
+        theme.apply(QApplication.instance(), self.look)
         own = {"folder": os.path.join(folder, "Reports")}
         try:
             self.schedule = report.Schedule({**own, **settings.get("report", {})})
@@ -213,13 +218,15 @@ class MainWindow(QMainWindow):
         self.stat_tabs.currentChanged.connect(self.refresh_tab)
         export = QPushButton("Export report…")
         export.clicked.connect(self.export_report)
-        self.stat_tabs.setCornerWidget(export)
         stats = QWidget()
         box = QVBoxLayout(stats)
         box.addWidget(self.stat_tabs, 1)
         self.credit = QLabel("Country and network owner: <a href='%s'>%s</a>. Approximate, and looked up offline."
                              % (CREDIT_URL, CREDIT), openExternalLinks=True)
-        box.addWidget(self.credit)
+        foot = QHBoxLayout()
+        foot.addWidget(self.credit, 1)
+        foot.addWidget(export)
+        box.addLayout(foot)
 
         self.rules_view = RulesView(self.rules, self.watch)
         self.rules_view.watch_bar.changed.connect(self.save_settings)
@@ -294,6 +301,7 @@ class MainWindow(QMainWindow):
         add(m, "Log to disk…", self.log_settings)
         add(m, "Log files…", self.open_logs, "Ctrl+L")
         add(m, "Show log files in Finder", self.show_logs)
+        add(m, "Packets in memory…", self.ask_limit)
         add(m, "Capture on another computer…", self.ask_remote)
         add(m, "HTTPS keys…", self.key_settings)
         add(m, "Capture rules…", lambda: (self.tabs.setCurrentIndex(RULES), self.rule_tabs.setCurrentIndex(1)))
@@ -306,6 +314,12 @@ class MainWindow(QMainWindow):
         add(m, "Address names…", self.edit_names)
         m.addSeparator()
         add(m, "Save filter as rule…", lambda: self.rules_view.add(self.filter.text()), "Ctrl+D")
+        looks, group = m.addMenu("Appearance"), QActionGroup(self)
+        for text, mode in theme.MODES:
+            a = add(looks, text, lambda mode=mode: self.set_look(mode))
+            a.setCheckable(True)
+            a.setChecked(mode == self.look)
+            group.addAction(a)
         for i, name in enumerate(("Summary", "Packets", "Connections", "Statistics", "Rules", "Calls")):
             add(m, name, lambda i=i: self.tabs.setCurrentIndex(i), "Ctrl+%d" % (i + 1))
 
@@ -364,6 +378,33 @@ class MainWindow(QMainWindow):
         self.schedule.begin(time.time())
         self.unsaved, self.title = True, "Live capture on " + label
         self.tick()
+
+    def ask_limit(self):
+        now = KEEP.index(self.engine.limit or MAX_PACKETS)
+        names = ["%s packets, up to about %s" % (format(n, ","), summary.human(n * PER_PACKET)) for n in KEEP]
+        name, ok = QInputDialog.getItem(self, "Packets in memory", "When there are more, the oldest leave the window. Logging to disk keeps them all.\n"
+                                        "Large numbers make filters slower.", names, now, False)
+        if ok:
+            self.engine.limit = KEEP[names.index(name)]
+            self.save_settings()
+
+    def set_look(self, mode):
+        self.look = mode
+        theme.apply(QApplication.instance(), mode)
+        self.save_settings()
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == QEvent.Type.PaletteChange and hasattr(self, "saver"):
+            QTimer.singleShot(0, self.recolor)
+
+    def recolor(self):
+        """Draw again what holds colors of its own."""
+        p = self.current()
+        if p:
+            self.details.show_packet(p, self.engine.get(p.no - 1))
+        self.summary.refresh(True)
+        self.table.viewport().update()
 
     def key_settings(self):
         d = KeysDialog(self, self.keys.path, os.path.join(os.path.dirname(self.settings_path), "tls-keys.txt"))
@@ -505,7 +546,7 @@ class MainWindow(QMainWindow):
         try:
             store.save(self.settings_path, {"log": self.log.settings, "watch": self.watch.settings,
                                             "report": self.schedule.settings, "keys": self.keys.path,
-                                            "remote": self.remote, "history": self.history.settings})
+                                            "remote": self.remote, "history": self.history.settings, "packets": self.engine.limit, "look": self.look})
         except OSError as e:
             self.warn("The settings were not saved", str(e))
 
@@ -592,7 +633,7 @@ class MainWindow(QMainWindow):
                 for rec in records():
                     if not n:  # Keep the current packets until the new file proves readable.
                         self.engine.reset("file")
-                    if n >= MAX_PACKETS:
+                    if n >= (self.engine.limit or MAX_PACKETS):
                         note = "Only the first %s packets were opened." % format(n, ",")
                         break
                     self.engine.ingest(*rec, False)
@@ -1062,7 +1103,6 @@ def main():
     app.setApplicationName("Wavelength")
     if not getattr(sys, "frozen", False):  # The packaged app gets its icon from macOS.
         app.setWindowIcon(QIcon(LOGO))
-    theme.apply(app)
     problem = store.adopt()
     w = MainWindow()
     if problem:

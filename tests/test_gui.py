@@ -533,6 +533,36 @@ class Window(unittest.TestCase):
         again.close()
         self.assertEqual(self.warnings, [])
 
+    def test_look_and_limit(self):
+        w = self.w
+        self.addCleanup(theme.apply, qt)
+        self.load()
+        w.go_to(next(p for p in w.engine.packets if p.proto == "HTTP"))
+        stream = w.follow(w.current().conn.id)
+        w.set_look("dark")
+        qt.processEvents()
+        self.assertEqual((theme.WAYS["in"].name(), w.palette().color(w.backgroundRole()).lightness() < 80), (theme.DARK["ways"][0], True))
+        first = stream.views[0].document().firstBlock().begin().fragment().charFormat().foreground().color().name()
+        self.assertEqual(first, theme.DARK["ways"][1])
+        stream.close()
+        for i in range(6):
+            w.tabs.setCurrentIndex(i)
+            self.shot("dark-%d" % i)
+        with mock.patch.object(gui.QInputDialog, "getItem", lambda *a: (a[3][3], True)):
+            w.ask_limit()
+        again = gui.MainWindow(w.rules.path)
+        self.assertEqual((again.look, again.engine.limit), ("dark", 500_000))
+        again.close()
+        w.engine.limit = 100
+        with mock.patch.object(engine, "TRIM", 10):
+            w.engine.reset("live")
+            with open(gui.SAMPLE, "rb") as f:
+                for rec in list(capfile.read_packets(f))[:400]:
+                    w.engine.ingest(*rec, True)
+        self.assertLessEqual(len(w.engine.packets), 110)
+        w.set_look("light")
+        self.assertEqual(theme.WAYS["in"].name(), theme.LIGHT["ways"][0])
+
     def test_report_and_rule_dialogs(self):
         w = self.w
         d = gui.ReportDialog(w, w.schedule.settings)

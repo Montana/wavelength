@@ -15,7 +15,7 @@ Standard = QDialogButtonBox.StandardButton
 def _error():
     label = QLabel()
     label.setWordWrap(True)
-    label.setStyleSheet("color: #b00c0c;")
+    label.setObjectName("error")
     return label
 
 
@@ -133,7 +133,7 @@ class KeysDialog(QDialog):
         warning = QLabel("Anyone who has both the key file and a capture can read that traffic, passwords included. "
                          "Delete the file when you are done, and never share it.")
         warning.setWordWrap(True)
-        warning.setStyleSheet("color: #b00c0c;")
+        warning.setObjectName("error")
         buttons = QDialogButtonBox(Standard.Save | Standard.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)

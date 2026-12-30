@@ -4,6 +4,10 @@
 
 <h1 align="center">Wavelength</h1>
 
+<p align="center">
+  <a href="https://github.com/Montana/wavelength/actions/workflows/tests.yml"><img src="https://github.com/Montana/wavelength/actions/workflows/tests.yml/badge.svg" alt="Test results"></a>
+</p>
+
 Wavelength is a packet analyzer for macOS. It shows what your Mac is saying to the network, which programs are doing the
 talking, and who is on the other end. It is written in Python, with Scapy for capturing and decoding and PySide6 for the
 window.
@@ -109,15 +113,16 @@ Treat the key file like a password, because anyone who has it along with a captu
 
 It can't read encrypted traffic without those keys. A QUIC connection that moves to another network halfway, for example
 from Wi-Fi to a phone, can't be followed across the move. It doesn't do Wi-Fi monitor mode, and it
-doesn't build or send packets. Program names come from macOS, and a connection that lasts only an instant can end up without one. Countries and network owners are looked up offline and are approximate. Only the newest 100,000 packets are kept in
-memory, so turn on logging for long captures. Bursts of more than about 50,000 packets a second can lose a few.
+doesn't build or send packets. Program names come from macOS, and a connection that lasts only an instant can end up without one. Countries and network owners are looked up offline and are approximate. Only the newest 100,000 packets stay in
+memory. Capture > Packets in memory raises that to 500,000, and logging to disk keeps them all. Bursts of more than about 50,000 packets a second can lose a few.
 
 ## For developers
 
 The code is in the `wavelength` folder. Packets travel from `capture.py` through a fast decoder in `decode.py` to
 `engine.py`, which keeps the packets and connections, and `app.py` draws the window. Scapy is too slow to fully decode every
 packet on a busy network, so it only does that for the one you select. The country data in `geo.bin` can be refreshed with
-`tools/make_geo.py`, and the pictures here can be made again with `tools/make_screenshots.py`. QUIC is tested against
+`tools/make_geo.py`, and the pictures here can be made again with `tools/make_screenshots.py`. The decoder is
+checked against Wireshark with `tools/compare.py`, which needs `tshark`. QUIC is tested against
 sessions made by another library, aioquic, with `tools/make_quic_sample.py`.
 
 Run the tests with `.venv/bin/python -m unittest discover tests`. They use an invisible window, so nothing pops up.

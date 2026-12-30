@@ -1,9 +1,10 @@
 """The statistics tables, the Calls tab and the search bar."""
 from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QStyledItemDelegate,
                                QTreeWidget, QTreeWidgetItem, QWidget)
 
+from . import theme
 from .names import BOOK
 from .summary import human, percent
 from .views import Row, clock
@@ -20,7 +21,7 @@ class ShareBar(QStyledItemDelegate):
         if isinstance(part, float) and part > 0:
             r = QRectF(option.rect).adjusted(2, 3, -2, -3)
             r.setWidth(max(1.0, r.width() * min(1.0, part)))
-            q.fillRect(r, QColor("#cfe2f6"))
+            q.fillRect(r, theme.BAR)
         super().paint(q, option, index)
 
 

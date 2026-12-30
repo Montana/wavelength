@@ -15,6 +15,8 @@ WIREGUARD = {1: ("Handshake start", 148), 2: ("Handshake reply", 92), 3: ("Cooki
 OPENVPN = {3: "Soft reset", 4: "Control", 5: "Acknowledgment", 6: "Data", 7: "Client reset", 8: "Server reset", 9: "Data", 10: "Client reset"}
 SNMP = {0xA0: "Get", 0xA1: "Get next", 0xA2: "Response", 0xA3: "Set", 0xA4: "Trap", 0xA5: "Get bulk", 0xA6: "Inform", 0xA7: "Trap"}
 RADIUS = {1: "Access request", 2: "Access accept", 3: "Access reject", 4: "Accounting request", 5: "Accounting reply", 11: "Access challenge"}
+DHCP6 = {1: "solicit", 2: "advertise", 3: "request", 4: "confirm", 5: "renew", 6: "rebind", 7: "reply", 8: "release", 9: "decline", 10: "reconfigure",
+         11: "information request", 12: "relay forward", 13: "relay reply"}
 LDAP = {0x60: "Sign in", 0x61: "Sign-in reply", 0x42: "Sign out", 0x63: "Search", 0x64: "Search result", 0x65: "Search done", 0x66: "Modify",
         0x67: "Modify reply", 0x68: "Add", 0x69: "Add reply", 0x4A: "Delete", 0x6B: "Delete reply", 0x77: "Extended request", 0x78: "Extended reply"}
 TFTP = {1: "Read request", 2: "Write request", 3: "Data", 4: "Acknowledgment", 5: "Error", 6: "Options"}
@@ -177,11 +179,20 @@ def netbios(b, i, end):
     return ("Response for " if b[i + 2] & 128 else "Query for ") + line(raw[:15].rstrip(), 0, 15)
 
 
+def netbios_data(b, i, end):
+    return "Message" if 0x10 <= b[i] <= 0x12 and end - i > 82 else None
+
+
+def dhcp6(b, i, end):
+    return "DHCPv6 " + DHCP6[b[i]] if b[i] in DHCP6 else None
+
+
 TCP = {25: ("SMTP", smtp), 587: ("SMTP", smtp), 2525: ("SMTP", smtp), 110: ("POP3", matching(POP, "Mail")),
        143: ("IMAP", matching(IMAP, "Mail")), 21: ("FTP", matching(FTP, "Data")), 23: ("Telnet", telnet), 445: ("SMB", smb), 139: ("SMB", smb),
-       554: ("RTSP", rtsp), 8554: ("RTSP", rtsp), 1883: ("MQTT", mqtt), 3389: ("RDP", rdp), 389: ("LDAP", ldap), 1194: ("OpenVPN", openvpn_tcp)}
+       554: ("RTSP", rtsp), 8554: ("RTSP", rtsp), 1883: ("MQTT", mqtt), 3389: ("RDP", rdp), 389: ("LDAP", ldap), 1194: ("OpenVPN", openvpn_tcp), 161: ("SNMP", snmp)}
 UDP = {161: ("SNMP", snmp), 162: ("SNMP", snmp), 1194: ("OpenVPN", openvpn), 500: ("IKE", ike), 4500: ("IKE", ike), 69: ("TFTP", tftp),
-       514: ("Syslog", syslog), 1812: ("RADIUS", radius), 1813: ("RADIUS", radius), 137: ("NetBIOS", netbios), 51820: ("WireGuard", wireguard)}
+       514: ("Syslog", syslog), 1812: ("RADIUS", radius), 1813: ("RADIUS", radius), 1645: ("RADIUS", radius), 1646: ("RADIUS", radius), 3799: ("RADIUS", radius),
+       137: ("NetBIOS", netbios), 138: ("NetBIOS", netbios_data), 546: ("DHCP", dhcp6), 547: ("DHCP", dhcp6), 51820: ("WireGuard", wireguard)}
 NAMES = {name.lower() for table in (TCP, UDP) for name, _ in table.values()}
 TEXT = {"SMTP", "POP3", "IMAP", "FTP", "RTSP", "Syslog", "HTTP"}
 

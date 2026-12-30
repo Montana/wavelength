@@ -196,8 +196,8 @@ class SummaryView(QWidget):
                     "Wavelength adds to these totals while it captures on this Mac." if self.history.settings["on"] else
                     "Turn on “Keep daily totals” to see more than the current capture here.")
         lines = "".join("<li style='margin-bottom:5px'>%s</li>" % (
-            "<a style='color:#0a4fa3; text-decoration:none' href='%d'>%s</a>" % (i, html.escape(f.text)) if f.group else html.escape(f.text)) for i, f in enumerate(self.found))
-        self.text.setText("<ul style='margin-left:-22px'>%s</ul>" % lines * bool(lines) + "<span style='color:#5c5c5c'>%s</span>" % html.escape(note))
+            "<a style='color:%s; text-decoration:none' href='%d'>%s</a>" % (theme.LINK, i, html.escape(f.text)) if f.group else html.escape(f.text)) for i, f in enumerate(self.found))
+        self.text.setText("<ul style='margin-left:-22px'>%s</ul>" % lines * bool(lines) + "<span style='color:%s'>%s</span>" % (theme.MUTED, html.escape(note)))
         self._fill(p.uses)
 
     def _fill(self, uses):

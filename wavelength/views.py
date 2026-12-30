@@ -2,7 +2,7 @@
 import time
 from bisect import bisect_right
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
+from PySide6.QtCore import QEvent, QAbstractTableModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QFont, QGuiApplication, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QComboBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
                                QPushButton, QSplitter, QTabWidget, QTextEdit, QTreeWidget,
@@ -451,6 +451,11 @@ class StreamWindow(QDialog):
                 at[way] += len(data)
             cur.endEditBlock()
             view.moveCursor(QTextCursor.MoveOperation.Start)
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == QEvent.Type.PaletteChange and hasattr(self, "find"):
+            self._fill()
 
     def _find(self):
         view, text = self.views[self.tabs.currentIndex()], self.find.text()

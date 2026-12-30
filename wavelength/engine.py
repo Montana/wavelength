@@ -55,6 +55,7 @@ class Engine:
         self.lock = threading.RLock()
         self.epoch = 0  # Goes up each time the buffer is replaced.
         self.local = set()
+        self.limit = 0  # Packets to keep. 0 stands for MAX_PACKETS.
         self.on_live_packet = None  # Called with each stored live packet, on the decode thread.
         self.on_program = None  # Called with (program, connection), on the process thread.
         self.on_retire = None  # Called with each connection that leaves the table, with the lock held.
@@ -107,8 +108,8 @@ class Engine:
             self.voip.track(p)
             self._count(p, c)
             self.packets.append(p)
-            if len(self.packets) > MAX_PACKETS + TRIM:
-                del self.packets[:TRIM]
+            if len(self.packets) > (self.limit or MAX_PACKETS) + TRIM:
+                del self.packets[:max(TRIM, len(self.packets) - (self.limit or MAX_PACKETS))]
         if live and self.on_live_packet:
             self.on_live_packet(p)
 

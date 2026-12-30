@@ -12,7 +12,8 @@ time.tzset()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
-OUT = os.path.join(ROOT, "docs")
+OUT = os.environ.get("SHOTS_TO") or os.path.join(ROOT, "docs")
+LOOK = "dark" if "--dark" in sys.argv else "light"
 
 
 def main():
@@ -39,6 +40,7 @@ def main():
 
     with tempfile.TemporaryDirectory() as folder:
         w = gui.MainWindow(os.path.join(folder, "rules.json"))
+        w.set_look(LOOK)
         w.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
         w.resize(1280, 800)
         w.show()

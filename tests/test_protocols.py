@@ -59,6 +59,20 @@ class Protocols(unittest.TestCase):
             self.assertTrue(tree.for_packet(e.packets[0]))
             self.assertTrue(compile_filter(proto.lower())(e.packets[0]))
 
+    def test_found_by_comparing_with_wireshark(self):
+        inner = self.frame("udp", 53000, b"x")[14:]
+        head = self.frame("udp", 53000, b"x")[:12]
+        for wrap in (b"\x88\x47" + bytes.fromhex("0001403f" "0002013f"), b"\x88\x64\x11\0\0\1" + struct.pack(">H", len(inner) + 2) + b"\0\x21", b"\x91\0\0\5\x08\0"):
+            d = dissect(1, head + wrap + inner)
+            self.assertEqual((d.dst, d.dport), (FAR, 53000))
+        d = dissect(1, head + b"\x08\x06" + bytes.fromhex("0001000005060001") + bytes(22))
+        self.assertEqual((d.proto, "malformed" in d.info), ("ARP", False))
+        long = b"\xc0\0\0\0\1\x08" + bytes(60)
+        for kind, port, data, proto in (("udp", 4433, long, "QUIC"), ("udp", 4433, b"\xc0\0\0\0\2" + bytes(60), "UDP"), ("udp", 123, b"\x16" + bytes(11), "NTP"),
+                                        ("tcp", 9000, b"OPTIONS rtsp://a RTSP/1.0\r\n\r\n", "RTSP"), ("tcp", 9000, b"OPTIONS / HTTP/1.1\r\n\r\n", "HTTP"),
+                                        ("udp", 547, b"\1abc", "DHCP"), ("udp", 138, b"\x11" + bytes(90), "NetBIOS")):
+            self.assertEqual(dissect(1, self.frame(kind, port, data)).proto, proto, data[:9])
+
     def test_other_data_is_left_alone(self):
         for kind, port, data in (("tcp", 445, b"hello, this is not SMB"), ("udp", 9999, b"\1\0\0\0" + bytes(100)), ("tcp", 8080, b"PASS x"),
                                  ("tcp", 1883, b"\x00\x01"), ("udp", 161, b"zzzzzzzz"), ("tcp", 554, b"$\0\1\0binary")):
