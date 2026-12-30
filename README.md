@@ -1,4 +1,8 @@
-# Wavelength
+<p align="center">
+  <img src="docs/logo.png" width="180" alt="Wavelength logo">
+</p>
+
+<h1 align="center">Wavelength</h1>
 
 Wavelength is a packet analyzer for macOS. It shows what your Mac is saying to the network, which programs are doing the
 talking, and who is on the other end. It is written in Python, with Scapy for capturing and decoding and PySide6 for the
