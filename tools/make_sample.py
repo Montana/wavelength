@@ -7,8 +7,8 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from heddle.audio import TABLES  # noqa: E402
-from heddle.capfile import Writer  # noqa: E402
+from wavelength.audio import TABLES  # noqa: E402
+from wavelength.capfile import Writer  # noqa: E402
 
 ME, GW = "192.168.1.20", "192.168.1.1"
 MM, GM = bytes.fromhex("020000000020"), bytes.fromhex("020000000001")

@@ -16,7 +16,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import make_sample as ms  # noqa: E402
-from heddle import app as gui, capfile, capture, engine, rules_view, theme, tools_view  # noqa: E402
+from wavelength import app as gui, capfile, capture, engine, rules_view, theme, tools_view  # noqa: E402
 
 faulthandler.dump_traceback_later(100, exit=True)  # A window waiting for a click would hang the tests.
 qt = QApplication.instance() or QApplication([])

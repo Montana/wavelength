@@ -13,9 +13,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
 import make_geo  # noqa: E402
 import make_sample as ms  # noqa: E402
-from heddle import capfile, disklog, engine, gate, geo, names, report, stats, summary, tree, voip, watch  # noqa: E402
-from heddle.decode import dissect  # noqa: E402
-from heddle.filters import FilterError, compile_filter, quote  # noqa: E402
+from wavelength import capfile, disklog, engine, gate, geo, names, report, stats, summary, tree, voip, watch  # noqa: E402
+from wavelength.decode import dissect  # noqa: E402
+from wavelength.filters import FilterError, compile_filter, quote  # noqa: E402
 
 with open(os.path.join(ROOT, "samples", "sample.pcap"), "rb") as _f:
     RECORDS = list(capfile.read_packets(_f))

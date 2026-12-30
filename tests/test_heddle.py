@@ -10,9 +10,9 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
 import make_sample as ms  # noqa: E402
-from heddle import capfile, engine, rules  # noqa: E402
-from heddle.decode import dissect  # noqa: E402
-from heddle.filters import FilterError, compile_filter  # noqa: E402
+from wavelength import capfile, engine, rules  # noqa: E402
+from wavelength.decode import dissect  # noqa: E402
+from wavelength.filters import FilterError, compile_filter  # noqa: E402
 
 SAMPLE = os.path.join(ROOT, "samples", "sample.pcap")
 
@@ -88,7 +88,7 @@ class Decode(unittest.TestCase):
 
 class Capture(unittest.TestCase):
     def test_split_frames(self):
-        from heddle.capture import split_frames
+        from wavelength.capture import split_frames
         frame = lambda data, orig: struct.pack("<IIIIH", 5, 250000, len(data), orig, 18) + data + \
             b"\0" * (-(18 + len(data)) % 4)
         self.assertEqual(split_frames(frame(b"abcde", 5) + frame(b"xy", 90)), [(5.25, b"abcde", 5), (5.25, b"xy", 90)])
@@ -251,7 +251,7 @@ class Tree(unittest.TestCase):
             yield from self.walk(n[4])
 
     def test_fields_point_at_their_bytes(self):
-        from heddle import tree
+        from wavelength import tree
         data = next(r[2] for r in records() if b"GET /status" in r[2])
         top = tree.build(1, data)
         self.assertEqual([n[0] for n in top], ["Ethernet", "IPv4", "TCP", "HTTP Request"])
@@ -260,7 +260,7 @@ class Tree(unittest.TestCase):
         self.assertEqual(top[-1][3], len(data))
 
     def test_flags_and_checksums(self):
-        from heddle import tree
+        from wavelength import tree
         data = next(r[2] for r in records() if b"GET /status" in r[2])
         flat = {(n[0], n[1]) for n in self.walk(tree.build(1, data))}
         self.assertIn(("Push (PSH)", "....1...  Set"), flat)
@@ -271,7 +271,7 @@ class Tree(unittest.TestCase):
         self.assertEqual(sum("(wrong" in n[1] for n in self.walk(tree.build(1, bad)) if n[0] == "Checksum"), 1)
 
     def test_damaged_packets_never_raise(self):
-        from heddle import tree
+        from wavelength import tree
         r, recs = random.Random(2), records()
         for _ in range(1500):
             _, link, data, _ = r.choice(recs)

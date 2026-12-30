@@ -15,8 +15,8 @@ import zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
 import make_sample as ms  # noqa: E402
-from heddle import audio, capfile, disklog, engine, logs, report, rules, voip, web  # noqa: E402
-from heddle.filters import FilterError  # noqa: E402
+from wavelength import audio, capfile, disklog, engine, logs, report, rules, voip, web  # noqa: E402
+from wavelength.filters import FilterError  # noqa: E402
 
 SAMPLE = os.path.join(ROOT, "samples", "sample.pcap")
 with open(SAMPLE, "rb") as _f:
@@ -269,7 +269,7 @@ class Reports(Base):
 
 class Rename(Base):
     def test_old_settings_are_taken_over_once(self):
-        from heddle import store
+        from wavelength import store
         old, new = self.path("Heddle"), self.path("Wavelength")
         self.assertEqual(store.adopt(old, new), "")
         self.assertFalse(os.path.exists(new))
@@ -301,7 +301,7 @@ class Actions(Base):
         self.assertEqual(rules.clean(base)["run"], "")  # Rules saved by an older version.
 
     def test_the_program_gets_the_alert_but_never_as_code(self):
-        from heddle.rules_view import run_command
+        from wavelength.rules_view import run_command
         out, trap = self.path("out"), self.path("trap")
         script = self.path("a script.sh")
         with open(script, "w") as f:

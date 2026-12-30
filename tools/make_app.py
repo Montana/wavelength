@@ -1,6 +1,6 @@
 """Builds Wavelength.app in the project folder. Run with: .venv/bin/python tools/make_app.py
 
-The logo is heddle/logo.png. Use tools/make_logo.py to change it, then run this again.
+The logo is wavelength/logo.png. Use tools/make_logo.py to change it, then run this again.
 """
 import os
 import shutil
@@ -17,7 +17,7 @@ def run(*cmd):
 
 
 def main():
-    logo = os.path.join(ROOT, "heddle", "logo.png")
+    logo = os.path.join(ROOT, "wavelength", "logo.png")
     icons = os.path.join(BUILD, "Wavelength.iconset")
     os.makedirs(icons, exist_ok=True)
     for size in (16, 32, 128, 256, 512):
@@ -30,7 +30,7 @@ def main():
     run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--windowed", "--log-level", "WARN", "--name", "Wavelength",
         "--icon", icns, "--osx-bundle-identifier", "local.wavelength.analyzer", "--paths", ROOT,
         "--add-data", os.path.join(ROOT, "samples") + ":samples",
-        "--add-data", os.path.join(ROOT, "heddle", "geo.bin") + ":heddle", "--collect-submodules", "scapy",
+        "--add-data", os.path.join(ROOT, "wavelength", "geo.bin") + ":wavelength", "--collect-submodules", "scapy",
         "--exclude-module", "tkinter", "--exclude-module", "IPython", "--exclude-module", "matplotlib",
         "--distpath", os.path.join(BUILD, "dist"), "--workpath", os.path.join(BUILD, "work"), "--specpath", BUILD,
         os.path.join(ROOT, "tools", "launch.py"))

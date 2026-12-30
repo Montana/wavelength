@@ -1,0 +1,63 @@
+"""Makes the pictures in docs/ from the invented sample capture.
+
+Nothing personal can appear: the window is drawn straight to a file, with a blank temporary profile and a made-up network.
+"""
+import os
+import sys
+import tempfile
+import time
+
+os.environ["TZ"] = "UTC"  # Local times would hint at where the pictures were made.
+time.tzset()
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+OUT = os.path.join(ROOT, "docs")
+
+
+def main():
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+
+    from wavelength import app as gui
+    from wavelength import capture, theme
+    capture.interfaces = lambda: [("en0", "Wi-Fi, 192.168.1.20")]
+    qt = QApplication(["Wavelength"])
+    theme.apply(qt)
+    os.makedirs(OUT, exist_ok=True)
+
+    def spin(seconds=0.4, until=lambda: False):
+        end = time.time() + seconds
+        while time.time() < end and not until():
+            qt.processEvents()
+            time.sleep(0.01)
+
+    def shot(widget, name):
+        spin()
+        widget.grab().save(os.path.join(OUT, name + ".png"))
+        print(name, flush=True)
+
+    with tempfile.TemporaryDirectory() as folder:
+        w = gui.MainWindow(os.path.join(folder, "rules.json"))
+        w.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        w.resize(1280, 800)
+        w.show()
+        w.open_file(gui.SAMPLE)
+        spin(20, lambda: not w.loading)
+        spin()
+        row = next(i for i, p in enumerate(w.model.rows) if p.proto == "HTTP")
+        w.go_to(w.model.rows[row])
+        shot(w, "packets")
+        for tab, name in ((1, "connections"), (2, "statistics"), (4, "calls")):
+            w.tabs.setCurrentIndex(tab)
+            if tab == 4:
+                w.calls.setCurrentItem(w.calls.topLevelItem(0))
+            shot(w, name)
+        w.unsaved = False
+        w.close()
+        w.shutdown()
+    os._exit(0)  # Everything is saved, and leaving Qt to Python's exit can crash.
+
+
+if __name__ == "__main__":
+    main()

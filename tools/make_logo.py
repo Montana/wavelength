@@ -1,4 +1,4 @@
-"""Turns any picture into the app logo: centered on a white rounded tile, saved as heddle/logo.png.
+"""Turns any picture into the app logo: centered on a white rounded tile, saved as wavelength/logo.png.
 
 Run with: .venv/bin/python tools/make_logo.py picture.png
 """
@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPen
 
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "heddle", "logo.png")
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "wavelength", "logo.png")
 FAINT = 40  # Pixels more transparent than this (of 255) are leftovers from background removal.
 
 

@@ -14,9 +14,9 @@ import make_sample as ms  # noqa: E402
 from cryptography import x509  # noqa: E402
 from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
-from heddle import capture, engine, http2, tls, tree, web  # noqa: E402
-from heddle.decode import dissect  # noqa: E402
-from heddle.filters import compile_filter  # noqa: E402
+from wavelength import capture, engine, http2, tls, tree, web  # noqa: E402
+from wavelength.decode import dissect  # noqa: E402
+from wavelength.filters import compile_filter  # noqa: E402
 
 FAR = "203.0.113.1"
 

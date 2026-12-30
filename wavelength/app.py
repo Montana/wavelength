@@ -1,4 +1,4 @@
-"""Main window. Run with: python -m heddle [file.pcap]"""
+"""Main window. Run with: python -m wavelength [file.pcap]"""
 import os
 import re
 import signal

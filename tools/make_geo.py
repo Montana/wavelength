@@ -1,4 +1,4 @@
-"""Makes heddle/geo.bin, the offline country and network owner data. Run it for newer data:
+"""Makes wavelength/geo.bin, the offline country and network owner data. Run it for newer data:
 
     .venv/bin/python tools/make_geo.py                         downloads this month's lists
     .venv/bin/python tools/make_geo.py country.csv.gz asn.csv.gz 2026-12
@@ -22,7 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from PySide6.QtCore import QLocale  # noqa: E402
 
-from heddle.geo import MAGIC, PATH, Geo  # noqa: E402
+from wavelength.geo import MAGIC, PATH, Geo  # noqa: E402
 
 URL = "https://download.db-ip.com/free/dbip-%s-lite-%s.csv.gz"
 
