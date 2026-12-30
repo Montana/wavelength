@@ -109,4 +109,4 @@ is in [LICENSE](LICENSE). Country and network owner data is
 [IP Geolocation by DB-IP](https://db-ip.com), December 2026, licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Copyright (C) 2026 the Wavelength authors.
+Copyright (C) 2026 Michael Mendy.
