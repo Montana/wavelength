@@ -100,6 +100,12 @@ decide what gets stored in the first place.
 If you turn on Log to disk, every capture is saved as ordinary pcap files, and the oldest are deleted when they take up too
 much space. Capture > Log files searches through all of them at once.
 
+## Sending packets
+
+To test how a device responds, right-click a packet and choose Send again, or start from an example with Capture > Send a
+packet. You can change any byte, and Wavelength corrects the lengths and checksums. It sends at most 100 packets a second and
+1,000 at a time. Only send to computers and networks that you own or have permission to test.
+
 ## Calls, web pages and HTTPS
 
 The Calls tab lists SIP phone calls with their packet loss, jitter and an estimate of how they sounded. Unencrypted calls

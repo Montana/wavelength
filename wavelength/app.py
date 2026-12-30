@@ -28,6 +28,7 @@ from .names import BOOK
 from .panels import Calls, FindBar, StatTable
 from .rules import Rules
 from .rules_view import GateView, RulesView
+from .send_view import SendWindow
 from .settings_view import KeysDialog, LogDialog, NamesDialog, RemoteDialog, ReportDialog
 from .slow_view import SlowWindow
 from .summary_view import SummaryView
@@ -312,6 +313,7 @@ class MainWindow(QMainWindow):
         add(m, "Show log files in Finder", self.show_logs)
         add(m, "Packets in memory…", self.ask_limit)
         add(m, "Capture on another computer…", self.ask_remote)
+        add(m, "Send a packet…", self.open_send)
         add(m, "HTTPS keys…", self.key_settings)
         add(m, "Capture rules…", lambda: (self.tabs.setCurrentIndex(RULES), self.rule_tabs.setCurrentIndex(1)))
         m = self.menuBar().addMenu("View")
@@ -494,6 +496,14 @@ class MainWindow(QMainWindow):
         self.logs_window.show()
         self.logs_window.raise_()
         return self.logs_window
+
+    def open_send(self, packet=None):
+        if not capture.has_access():
+            return self.warn("Wavelength can't send yet", "Start a capture first. Sending needs the same permission.")
+        d = SendWindow(self, [(self.iface.itemText(i), self.iface.itemData(i)) for i in range(self.iface.count())], self.iface.currentData(), packet)
+        d.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        d.show()
+        return d
 
     def open_slow(self):
         if not self.slow_window:
@@ -923,6 +933,7 @@ class MainWindow(QMainWindow):
         a = m.addAction("Follow %s stream" % ("UDP" if "udp" in p.protos else "TCP"),
                         lambda: self.follow(p.conn.id))
         a.setEnabled(p.conn is not None and p.has_ports)
+        m.addAction("Send again…", lambda: self.open_send(p))
         m.addAction("Copy bytes as hex", lambda: QGuiApplication.clipboard().setText(p.data.hex(" ")))
         m.exec(self.table.viewport().mapToGlobal(pos))
 

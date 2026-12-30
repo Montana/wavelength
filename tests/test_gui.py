@@ -16,7 +16,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tests")]
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import make_sample as ms  # noqa: E402
-from wavelength import app as gui, capfile, capture, engine, history, menubar, rules_view, slow, theme, tools_view  # noqa: E402
+from wavelength import app as gui, capfile, capture, engine, history, menubar, rules_view, send, slow, theme, tools_view  # noqa: E402
 
 faulthandler.dump_traceback_later(100, exit=True)  # A window waiting for a click would hang the tests.
 qt = QApplication.instance() or QApplication([])
@@ -627,6 +627,44 @@ class Window(unittest.TestCase):
             s.close()
             self.assertEqual((run["stop"], s.run, s.timer.isActive()), (True, None, False))
             spin(lambda: run["done"])
+
+    def test_send_window(self):
+        w = self.w
+        self.load()
+        p = next(p for p in w.engine.packets if p.proto == "HTTP")
+        with mock.patch.object(capture, "has_access", lambda: False):
+            self.assertIsNone(w.open_send(p))
+        self.assertEqual(self.warnings.pop()[0], "Wavelength can't send yet")
+        with mock.patch.object(capture, "has_access", lambda: True):
+            d = w.open_send(p)
+        self.assertIn("HTTP", d.preview.text())
+        self.assertEqual(d.data(), p.data)
+        d.bytes.setPlainText("zz")
+        self.assertEqual((d.go.isEnabled(), "Use only pairs" in d.preview.text()), (False, True))
+        with mock.patch.object(send, "template", side_effect=send.SendError("No router was found.")):
+            d.fill(1)
+        self.assertEqual(d.error.text(), "No router was found.")
+        d.fill(0)
+        calls = []
+
+        def fake(iface, link, data, count, pause, stop, sent):
+            calls.append((link, data, count, pause))
+            sent(1)
+            while not stop():
+                time.sleep(.01)
+            raise send.SendError("Packet 2 was not sent.")
+        d.count.setValue(5)
+        with mock.patch.object(send, "send", fake):
+            d.go.click()
+            spin(lambda: d.done_text.text() == "1 of 5 sent")
+            self.assertEqual(d.go.text(), "Stop")
+            d.go.click()
+            spin(lambda: not d.job)
+        self.assertEqual((calls, d.go.text(), d.error.text()), ([(p.link, p.data, 5, 1000)], "Send", "Packet 2 was not sent."))
+        d.error.setText("")
+        if os.environ.get("SHOTS"):
+            d.grab().save(os.path.join(os.environ["SHOTS"], "send.png"))
+        d.close()
 
     def test_look_and_limit(self):
         w = self.w
