@@ -1,10 +1,10 @@
-"""Rebuilds files from HTTP/1 traffic, and from HTTP/1 and HTTP/2 inside TLS if its keys were saved."""
+"""Rebuilds files from HTTP/1 traffic, and from HTTP/1, HTTP/2 and HTTP/3 with encryption if its keys were saved."""
 import collections
 import ctypes
 import re
 import zlib
 
-from . import http2, tls
+from . import http2, quic, tls
 from .streams import reassemble
 
 LIMIT = 20_000_000  # Bytes per connection, and per file after unpacking.
@@ -51,7 +51,7 @@ def _brotli(data):
     while True:
         out = ctypes.create_string_buffer(room)
         n = unpack(out, room, data, len(data), None, 0xB02)
-        if n < room or room >= LIMIT:
+        if 0 < n < room or room >= LIMIT:  # Zero means damaged, but also that there was too little room.
             return (out.raw[:n], "Only the first part was unpacked" if n == room else "") if n else (data, "The compressed data is damaged")
         room = min(LIMIT, room * 4)
 
@@ -110,6 +110,11 @@ def _second(number, conn, sides, note):
     client = "out" if sides["out"].startswith(http2.PREFACE) else "in"
     asks = http2.messages(bytes(sides[client]), True)
     replies = http2.messages(bytes(sides["in" if client == "out" else "out"]), False)
+    return _pairs(number, conn, asks, replies, note)
+
+
+def _pairs(number, conn, asks, replies, note):
+    """[Item] from {stream: [headers, body, complete]} for requests and replies."""
     out = []
     for stream in sorted(asks.keys() | replies.keys()):
         ask, reply = asks.get(stream, [{}, b"", True]), replies.get(stream)
@@ -122,6 +127,25 @@ def _second(number, conn, sides, note):
     return out
 
 
+def open_quic(packets, keys, limit):
+    c = packets[0].conn
+    return quic.decrypt((("out" if (p.src, p.sport) == (c.local, c.lport) else "in", p.data[p.pay:p.end]) for p in packets), keys, limit)
+
+
+def quic_text(packets, keys, limit=2_000_000):
+    """One QUIC connection for Follow stream: ([[direction, bytes, 0]], problem, cut). Requests and replies become readable text."""
+    s, out = open_quic(packets, keys, limit), []
+    client, server = ("in", "out") if s.client == "in" else ("out", "in")
+    for stream in sorted(s.http.messages["client"].keys() | s.http.messages["server"].keys()):
+        for side, way in (("client", client), ("server", server)):
+            head, body, _ = s.http.messages[side].get(stream, ({}, b"", True))
+            if head:
+                text = "".join("%s: %s\n" % x for x in head.items())
+                out.append([way, text.encode() + b"\n" + _unpack(bytes(body), head.get("content-encoding", "").lower())[0] + b"\n\n", 0])
+    out += [[server if from_server else client, bytes(b), 0] for (_, from_server), b in sorted(s.raw.items())]
+    return out, s.problem, s.cut
+
+
 def items(packets, keys=None):
     """[Item] for every HTTP response in these packets, and for data sent with requests.
 
@@ -129,9 +153,15 @@ def items(packets, keys=None):
     """
     groups, out = collections.OrderedDict(), []
     for p in packets:
-        if p.conn and p.conn.app in ("HTTP", "TLS") and (keys or p.conn.app == "HTTP") and "tcp" in p.protos:
+        if p.conn and (p.conn.app == "HTTP" and "tcp" in p.protos or keys and (
+                p.conn.app == "TLS" and "tcp" in p.protos or p.conn.app == "QUIC")):
             groups.setdefault(p.conn.id, []).append(p)
     for number, pk in groups.items():
+        if pk[0].conn.app == "QUIC":
+            s = open_quic(pk, keys, LIMIT)
+            out += _pairs(number, pk[0].conn, s.http.messages["client"], s.http.messages["server"],
+                          s.problem or "This connection had not finished, or some packets were not captured")
+            continue
         c, sides, gaps = pk[0].conn, {"in": bytearray(), "out": bytearray()}, {"in": [], "out": []}
         chunks, cut = reassemble(pk, (c.local, c.lport), LIMIT)
         trouble = ""

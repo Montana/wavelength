@@ -7,6 +7,7 @@ import threading
 
 from .decode import dissect
 from .gate import allows
+from .quic import Opening
 from .stats import Stats
 from .streams import reassemble
 from .voip import Voip
@@ -68,7 +69,7 @@ class Engine:
             self.conns, self.next_conn = collections.OrderedDict(), 1
             self.names, self.private = {}, {}
             self.stats, self.voip = Stats(source == "live"), Voip()
-            self.ignored, self.procs = 0, {}
+            self.ignored, self.procs, self.openings, self.unowned = 0, {}, collections.OrderedDict(), False
 
     def ingest(self, ts, link, data, length, live):
         d = dissect(link, data)
@@ -87,6 +88,8 @@ class Engine:
             p.dir = self._direction(p, live)
             p.conn, p.call = None, 0
             self.voip.classify(p)
+            if p.proto == "QUIC" and data[p.pay] & 128:
+                d.host = self._quic_host(p) or d.host
             is_ip = "ipv4" in p.protos or "ipv6" in p.protos
             active = self.gate.active if live and self.gate else None
             if active:
@@ -130,6 +133,19 @@ class Engine:
         a, b = (p.src, p.sport), (p.dst, p.dport)
         return (kind, a, b) if a <= b else (kind, b, a)
 
+    def _quic_host(self, p):
+        """The website name, once enough of the first packets have arrived."""
+        key = self._key(p)
+        o = self.openings.get(key)
+        if o is None:
+            if len(self.openings) >= 1000:
+                self.openings.popitem(last=False)
+            o = self.openings[key] = Opening()
+        if o.done or o.seen > 20:
+            return ""
+        o.feed("out" if (p.src, p.sport) <= (p.dst, p.dport) else "in", p.data[p.pay:p.end])
+        return o.host
+
     def _preview(self, p, host):
         """The connection a packet belongs to, or a stand-in, so capture rules can use program and host names."""
         key = self._key(p)
@@ -168,6 +184,7 @@ class Engine:
             c = self._new_conn(p, key[0])
             c.id, self.next_conn = self.next_conn, self.next_conn + 1
             self.conns[key] = c
+            self.unowned = True
         self.conns.move_to_end(key)
         if tcp:
             if p.flags & 4:
@@ -236,7 +253,7 @@ class Engine:
         with self.lock:
             if self.source != "live":  # A file was opened just after a capture.
                 return
-            self.procs = table
+            self.procs, self.unowned = table, False
             for c in self.conns.values():
                 if not c.process:
                     c.process, c.pid = self._owner(c, table)

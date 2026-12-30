@@ -122,12 +122,12 @@ class KeysDialog(QDialog):
         row.addWidget(pick)
         note = QLabel("Chrome, Edge and Firefox can save the keys of their own connections to a file. Quit the browser first, then start "
                       "it from Terminal with one of these commands. Connections that it opens during a capture can then be read with "
-                      "Follow stream and View > Web contents. Safari can't do this, and QUIC connections stay unreadable.")
+                      "Follow stream and View > Web contents. Safari can't do this.")
         note.setWordWrap(True)
         self.commands = QPlainTextEdit(readOnly=True)
         file = path or suggested
         self.commands.setPlainText("\n".join((
-            "open -a 'Google Chrome' --args --disable-quic --ssl-key-log-file=%s" % shlex.quote(file),
+            "open -a 'Google Chrome' --args --ssl-key-log-file=%s" % shlex.quote(file),
             "SSLKEYLOGFILE=%s /Applications/Firefox.app/Contents/MacOS/firefox" % shlex.quote(file))))
         self.commands.setMaximumHeight(90)
         warning = QLabel("Anyone who has both the key file and a capture can read that traffic, passwords included. "

@@ -970,6 +970,11 @@ class MainWindow(QMainWindow):
             clear, problem = tls.decrypt(r[1], keys) if keys else ([], "")
             if clear:
                 r, note = (r[0], clear, r[2]), problem
+        elif r[0]["app"] == "QUIC":
+            keys = self.load_keys()
+            clear, problem, cut = web.quic_text([p for p in self.engine.snapshot() if p.conn and p.conn.id == cid], keys) if keys else ([], "", False)
+            if clear:
+                r, note = (r[0], clear, cut), problem
         w = StreamWindow(self, *r, note)
         w.show()
         return w

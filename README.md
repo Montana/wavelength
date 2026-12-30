@@ -83,14 +83,15 @@ plain HTTP.
 ![A phone call with its loss, jitter and quality](docs/calls.png)
 
 HTTPS stays private, with one exception: Chrome and Firefox can save the keys of their own connections to a file, and
-Wavelength can use that file to show you your own traffic. Capture > HTTPS keys explains how. Treat the key file like a
+Wavelength can use that file to show you your own traffic. This includes HTTP/3, which runs over QUIC and which many large
+sites use. Capture > HTTPS keys explains how. Treat the key file like a
 password, because anyone who has it along with a capture can read everything in it.
 
 ## What it can't do
 
-It can't read encrypted traffic without those keys, and never QUIC or HTTP/3. It doesn't do Wi-Fi monitor mode, and it
-doesn't build or send packets. Program names come from macOS every two seconds, so very short connections can end up without
-one. Countries and network owners are looked up offline and are approximate. Only the newest 100,000 packets are kept in
+It can't read encrypted traffic without those keys. A QUIC connection that moves to another network halfway, for example
+from Wi-Fi to a phone, can't be followed across the move. It doesn't do Wi-Fi monitor mode, and it
+doesn't build or send packets. Program names come from macOS, and a connection that lasts only an instant can end up without one. Countries and network owners are looked up offline and are approximate. Only the newest 100,000 packets are kept in
 memory, so turn on logging for long captures.
 
 ## For developers
@@ -98,7 +99,8 @@ memory, so turn on logging for long captures.
 The code is in the `wavelength` folder. Packets travel from `capture.py` through a fast decoder in `decode.py` to
 `engine.py`, which keeps the packets and connections, and `app.py` draws the window. Scapy is too slow to fully decode every
 packet on a busy network, so it only does that for the one you select. The country data in `geo.bin` can be refreshed with
-`tools/make_geo.py`, and the pictures here can be made again with `tools/make_screenshots.py`.
+`tools/make_geo.py`, and the pictures here can be made again with `tools/make_screenshots.py`. QUIC is tested against
+sessions made by another library, aioquic, with `tools/make_quic_sample.py`.
 
 Run the tests with `.venv/bin/python -m unittest discover tests`. They use an invisible window, so nothing pops up.
 

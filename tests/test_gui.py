@@ -12,7 +12,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
+sys.path[:0] = [ROOT, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tests")]
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import make_sample as ms  # noqa: E402
@@ -467,6 +467,32 @@ class Window(unittest.TestCase):
         again = gui.MainWindow(w.rules.path)
         self.assertEqual((again.keys.path, again.remote["host"]), ("/no/such/file", "me@far"))
         again.close()
+
+    def test_quic_with_keys(self):
+        import test_quic
+        w = self.w
+        wire, _, _ = test_quic.load("aes256")
+        with tempfile.TemporaryDirectory() as d:
+            path, keys = os.path.join(d, "q.pcap"), os.path.join(d, "k")
+            with open(path, "wb") as f:
+                out = capfile.Writer(f, 1)
+                for p in test_quic.capture(wire).packets:
+                    out.write(p.ts, p.link, p.data, p.length)
+            with open(keys, "w") as f:
+                f.write(test_quic.SESSIONS["aes256"]["keys"])
+            self.load(path)
+            cid = w.engine.packets[0].conn.id
+            locked = w.follow(cid)
+            self.assertNotIn("/page/0", locked.views[0].toPlainText())
+            w.keys.path = keys
+            clear = w.follow(cid)
+            self.assertIn(":path: /page/0", clear.views[0].toPlainText())
+            self.assertIn("line 3", clear.views[0].toPlainText())
+            pages = w.open_web()
+            self.shot("quic", clear)
+            for x in (locked, clear, pages):
+                x.close()
+        self.assertEqual(self.warnings, [])
 
     def test_report_and_rule_dialogs(self):
         w = self.w

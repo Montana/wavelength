@@ -126,7 +126,7 @@ class Watch:
         if not self.settings["program"]:
             return
         with self.lock:
-            if name in self.data["program"]["known"]:
+            if not {name, name[:15]}.isdisjoint(self.data["program"]["known"]):  # Names used to be cut to 15 letters.
                 return
         p = find_packet()
         with self.lock:

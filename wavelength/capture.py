@@ -2,7 +2,7 @@
 
     capture thread: reads raw frames from Scapy's BPF socket and queues them, nothing else
     decode thread:  takes frames off the queue, summarises them and adds them to the engine
-    process thread: every two seconds, asks macOS which program owns each connection
+    process thread: asks macOS which program owns each connection (see programs.py)
 
 The window never waits for these threads. It reads new packets from the engine on a timer.
 """
@@ -24,7 +24,8 @@ from scapy.error import Scapy_Exception
 from scapy.interfaces import get_working_ifaces
 
 from .capfile import CaptureFormatError, read_packets
-from .engine import local_addresses, parse_nettop
+from .engine import local_addresses
+from .programs import Programs
 
 # Scapy asks for 64 KB. A larger kernel buffer loses fewer packets during bursts.
 supersocket.BPF_BUFFER_LENGTH = 512 * 1024
@@ -186,7 +187,7 @@ class Capture:
         self._threads = [threading.Thread(target=t, args=a, daemon=True, name=n) for t, a, n in (
             (self._read, (sock, frames, self._stop), "capture"),
             (self._decode, (link, frames), "decode"),
-            (self._processes, (self._stop,), "processes"))]
+            (Programs().run, (self.engine, self._stop), "processes"))]
         for t in self._threads:
             t.start()
 
@@ -224,16 +225,3 @@ class Capture:
         while (batch := frames.get()) is not None:
             for ts, data, length in batch:
                 self.engine.ingest(ts, link, data, length, True)
-
-    def _processes(self, stop):
-        while not stop.is_set():
-            table = {}
-            for mode, proto in (("tcp", "TCP"), ("udp", "UDP")):
-                try:
-                    r = subprocess.run(["nettop", "-n", "-x", "-L", "1", "-m", mode],
-                                       capture_output=True, text=True, timeout=10, errors="replace")
-                    parse_nettop(r.stdout, proto, table)
-                except (OSError, subprocess.SubprocessError):
-                    pass
-            self.engine.set_processes(table)
-            stop.wait(2)
