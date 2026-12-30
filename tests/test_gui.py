@@ -94,13 +94,13 @@ class Window(unittest.TestCase):
         self.assertEqual(len(w.model.rows), total)
         w.table.scrollToTop()
         self.shot("all")
-        w.tabs.setCurrentIndex(1)
+        w.tabs.setCurrentIndex(gui.CONNS)
         self.assertEqual(len(w.conns.items), len(w.engine.conns))
         w.conns.topLevelItem(0).setExpanded(True)
         w.refresh_tab()
         self.assertTrue(w.conns.topLevelItem(0).isExpanded())
         self.shot("connections")
-        w.tabs.setCurrentIndex(2)
+        w.tabs.setCurrentIndex(gui.STATS)
         self.shot("statistics")
 
     def test_save_and_reopen(self):
@@ -169,12 +169,12 @@ class Window(unittest.TestCase):
             self.assertIn("3 packets missed", self.w.state.text())
             self.assertIn("2 ignored", self.w.state.text())
             self.assertIn("Logging to disk", self.w.state.text())
-            self.w.tabs.setCurrentIndex(2)
+            self.w.tabs.setCurrentIndex(gui.STATS)
             self.shot("live")
             seen = self.w.rules_view.alerts
             self.assertEqual({seen.topLevelItem(i).text(1) for i in range(seen.topLevelItemCount())},
                              {"Web server", "Busy network", "New device"})
-            self.w.tabs.setCurrentIndex(3)
+            self.w.tabs.setCurrentIndex(gui.RULES)
             self.w.tick()
             self.shot("rules")
             item = next(seen.topLevelItem(i) for i in range(seen.topLevelItemCount()) if seen.topLevelItem(i).text(1) == "Web server")
@@ -265,7 +265,7 @@ class Window(unittest.TestCase):
             for row in range(0, total, 97):
                 w.table.scrollTo(w.model.index(row, 4))
                 w.packet_menu(w.table.visualRect(w.model.index(row, 4)).center())
-            w.tabs.setCurrentIndex(1)
+            w.tabs.setCurrentIndex(gui.CONNS)
             w.conn_menu(w.conns.visualItemRect(w.conns.topLevelItem(0)).center())
         self.assertEqual(len(shown), len(range(0, total, 97)) + 1)
 
@@ -278,7 +278,7 @@ class Window(unittest.TestCase):
         self.assertGreater(len(w.model.rows), 0)
         self.assertEqual(w.model.data(w.model.index(0, 6)), "Hall printer")
         self.assertIn("203.0.113.90", w.model.data(w.model.index(0, 6), gui.Qt.ItemDataRole.ToolTipRole))
-        w.tabs.setCurrentIndex(1)
+        w.tabs.setCurrentIndex(gui.CONNS)
         texts = [w.conns.topLevelItem(i).text(0) for i in range(w.conns.topLevelItemCount())]
         self.assertTrue(any("Hall printer" in t for t in texts))
         w.set_name("not an address", "x")
@@ -301,7 +301,7 @@ class Window(unittest.TestCase):
         for ip in ("8.8.8.8", "1.1.1.1", "193.0.6.139"):
             data = ms.udp(ms.ME, 5000, ip, 5001, b"x" * 1200)
             w.engine.ingest(1767200058, 1, data, len(data), False)
-        w.tabs.setCurrentIndex(2)
+        w.tabs.setCurrentIndex(gui.STATS)
         for i, (view, _) in enumerate(w.stat_views, 1):
             w.stat_tabs.setCurrentIndex(i)
             self.assertGreater(view.topLevelItemCount(), 0)
@@ -314,8 +314,8 @@ class Window(unittest.TestCase):
         self.assertTrue(hosts.topLevelItem(1).isSelected())
         want = hosts.topLevelItem(1).text(0)
         hosts.itemDoubleClicked.emit(hosts.topLevelItem(1), 0)
-        self.assertEqual((w.filter.text(), w.tabs.currentIndex()), ("ip " + want, 0))
-        w.tabs.setCurrentIndex(4)
+        self.assertEqual((w.filter.text(), w.tabs.currentIndex()), ("ip " + want, gui.PACKETS))
+        w.tabs.setCurrentIndex(gui.CALLS)
         call = w.calls.topLevelItem(0)
         self.assertEqual((call.text(2), call.childCount(), call.child(1).text(7)), ("Ended", 2, "10 (2.5%)"))
         self.shot("calls")
@@ -392,7 +392,7 @@ class Window(unittest.TestCase):
     def test_calls_can_be_played(self):
         w = self.w
         self.load()
-        w.tabs.setCurrentIndex(4)
+        w.tabs.setCurrentIndex(gui.CALLS)
         self.assertFalse(w.play_button.isEnabled())
         w.calls.setCurrentItem(w.calls.topLevelItem(0).child(1))
         self.assertTrue(w.play_button.isEnabled())
@@ -494,6 +494,45 @@ class Window(unittest.TestCase):
                 x.close()
         self.assertEqual(self.warnings, [])
 
+    def test_summary(self):
+        w = self.w
+        s = w.summary
+        self.assertEqual((w.tabs.currentIndex(), s.when.currentText(), s.head.text()), (gui.SUMMARY, "Today", "Nothing here yet"))
+        self.load()
+        self.assertEqual(w.tabs.currentIndex(), gui.PACKETS)
+        w.tabs.setCurrentIndex(gui.SUMMARY)
+        s.refresh(True)
+        self.assertIn("In this capture, your Mac received", s.head.text())
+        self.assertIn("example.com", s.text.text())
+        plain = next(i for i, f in enumerate(s.found) if "Not encrypted" in f.text)
+        s._follow(str(plain))
+        self.assertEqual(w.tabs.currentIndex(), gui.PACKETS)
+        self.assertTrue(0 < len(w.model.rows) < 3190)
+        s._follow("99")
+        # Days before, with a name that tries to be HTML.
+        from wavelength.history import Use, day_of
+        now = time.time()
+        for n in range(8, -1, -1):
+            w.history._store(day_of(now - n * 86400), [Use("<b>Mail", "a.com", "Ireland", 4_000_000 * (n + 1), 900_000, 3), Use("Mail%d" % n, "b.com", "", 5, 0, 1)], 3600)
+        s.when.setCurrentIndex(2)
+        s._choose()
+        self.assertTrue(s.bars.isVisibleTo(s))
+        self.assertIn("&lt;b&gt;Mail", s.text.text())
+        self.assertIn("7 programs used the network for the first time", s.text.text())
+        s.by.setCurrentIndex(1)
+        self.assertEqual({s.table.topLevelItem(i).text(0) for i in range(2)}, {"a.com", "b.com"})
+        s._follow("0")
+        self.assertEqual((s.by.currentIndex(), s.table.currentItem().text(0)), (0, "<b>Mail"))
+        self.shot("summary-test")
+        with mock.patch.object(gui.QMessageBox, "question", return_value=gui.Buttons.Yes):
+            w.forget_history()
+        self.assertEqual(s.head.text(), "Nothing here yet")
+        s.keep.setChecked(False)
+        again = gui.MainWindow(w.rules.path)
+        self.assertFalse(again.history.settings["on"] or again.summary.keep.isChecked())
+        again.close()
+        self.assertEqual(self.warnings, [])
+
     def test_report_and_rule_dialogs(self):
         w = self.w
         d = gui.ReportDialog(w, w.schedule.settings)
@@ -530,7 +569,7 @@ class Window(unittest.TestCase):
         w.gate_view.store([{"action": "ignore", "filter": "dns"}, {"action": "keep", "filter": "tcp"}], 1)
         w.gate_view.move_rule(-1)
         self.assertIn("Only packets", w.gate_view.caption.text())
-        w.tabs.setCurrentIndex(3)
+        w.tabs.setCurrentIndex(gui.RULES)
         w.rule_tabs.setCurrentIndex(1)
         self.shot("capture-rules")
         again = gui.MainWindow(w.rules.path)

@@ -14,6 +14,7 @@ import re
 import select
 import struct
 import subprocess
+import sys
 import threading
 import time
 
@@ -34,6 +35,7 @@ HEADER_LEN = ctypes.sizeof(HEADER)
 
 
 SSH = "/usr/bin/ssh"
+MAX_WAITING = 300_000_000  # Bytes that wait to be decoded.
 
 
 class CaptureError(Exception):
@@ -182,8 +184,9 @@ class Capture:
         self.engine.local = local_addresses()
         self.engine.reset("live")
         self.iface, self.error, self.dropped, self.kernel_dropped = iface, "", 0, 0
-        self._stop, frames = threading.Event(), queue.Queue(maxsize=4000)
-        self.running = True
+        self._stop, frames = threading.Event(), queue.Queue(maxsize=50_000)
+        self.running, self.waiting = True, 0
+        sys.setswitchinterval(0.0005)  # Python threads take turns. Long turns would leave the reader waiting while the kernel's buffer fills.
         self._threads = [threading.Thread(target=t, args=a, daemon=True, name=n) for t, a, n in (
             (self._read, (sock, frames, self._stop), "capture"),
             (self._decode, (link, frames), "decode"),
@@ -205,11 +208,14 @@ class Capture:
         try:
             while not stop.is_set():
                 if select.select([sock.fileno()], [], [], 0.2)[0]:
-                    batch = split_frames(os.read(sock.fileno(), size))
+                    raw = os.read(sock.fileno(), size)  # Split later, because the next packets are already arriving.
                     try:
-                        frames.put_nowait(batch)
+                        if self.waiting > MAX_WAITING:
+                            raise queue.Full
+                        frames.put_nowait(raw)
+                        self.waiting += len(raw)
                     except queue.Full:  # Decoding has fallen behind. Count the loss and go on.
-                        self.dropped += len(batch)
+                        self.dropped += len(split_frames(raw))
                 if time.monotonic() > next_stats:
                     next_stats = time.monotonic() + 1
                     self.kernel_dropped = sock.get_stats()[1] or 0
@@ -222,6 +228,7 @@ class Capture:
             self.running = False
 
     def _decode(self, link, frames):
-        while (batch := frames.get()) is not None:
-            for ts, data, length in batch:
+        while (raw := frames.get()) is not None:
+            self.waiting -= len(raw)
+            for ts, data, length in split_frames(raw):
                 self.engine.ingest(ts, link, data, length, True)

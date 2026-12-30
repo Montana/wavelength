@@ -33,6 +33,18 @@ To get a normal app that opens with a double-click, build one:
 
 The app works on the Mac that built it. Other Macs will block it, because it isn't signed with an Apple developer account.
 
+## What is my Mac doing?
+
+The Summary tab answers that in plain words: which program used the most data, which websites it went to, what is new, and
+what wasn't encrypted. Click a sentence to see what is behind it.
+
+![The Summary tab with a week of history](docs/summary.png)
+
+It can look at the current capture, or at today, the last week or the last month. For that, Wavelength keeps a small total
+for each day of how much data each program exchanged with each website. Packets and their contents are not part of it, it
+stays on your Mac for 90 days, and it only covers the time that Wavelength was capturing. You can turn this off or delete it
+on the same tab.
+
 ## Capturing
 
 Pick a network at the top left and click Start capture. The first time, Wavelength asks for permission to use the capture
@@ -98,7 +110,7 @@ Treat the key file like a password, because anyone who has it along with a captu
 It can't read encrypted traffic without those keys. A QUIC connection that moves to another network halfway, for example
 from Wi-Fi to a phone, can't be followed across the move. It doesn't do Wi-Fi monitor mode, and it
 doesn't build or send packets. Program names come from macOS, and a connection that lasts only an instant can end up without one. Countries and network owners are looked up offline and are approximate. Only the newest 100,000 packets are kept in
-memory, so turn on logging for long captures.
+memory, so turn on logging for long captures. Bursts of more than about 50,000 packets a second can lose a few.
 
 ## For developers
 

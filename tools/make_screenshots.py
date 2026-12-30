@@ -48,11 +48,31 @@ def main():
         row = next(i for i, p in enumerate(w.model.rows) if p.proto == "HTTP")
         w.go_to(w.model.rows[row])
         shot(w, "packets")
-        for tab, name in ((1, "connections"), (2, "statistics"), (4, "calls")):
+        for tab, name in ((gui.CONNS, "connections"), (gui.STATS, "statistics"), (gui.CALLS, "calls")):
             w.tabs.setCurrentIndex(tab)
-            if tab == 4:
+            if tab == gui.CALLS:
                 w.calls.setCurrentItem(w.calls.topLevelItem(0))
             shot(w, name)
+        # Invented programs and days for the Summary tab.
+        import random
+
+        from wavelength.history import Use, day_of
+        r, now = random.Random(5), time.time()
+        for n in range(29, -1, -1):
+            busy = r.uniform(.4, 1.6)
+            uses = [Use(p, s, c, int(got * busy * r.uniform(.6, 1.4) * 1e6), int(sent * busy * r.uniform(.6, 1.4) * 1e6), r.randrange(3, 90))
+                    for p, s, c, got, sent in (
+                        ("Safari and web views", "video.example.net", "Ireland", 420, 9), ("Safari and web views", "example.com", "United States", 90, 6),
+                        ("Safari and web views", "news.example.org", "Germany", 38, 2), ("Mail", "mail.example.org", "Germany", 24, 8),
+                        ("Backup", "files.example.net", "Netherlands", 6, 160), ("Music", "music.example.com", "Sweden", 85, 1),
+                        ("mDNSResponder", "Your own network", "", 1, 1))]
+            if n == 2:
+                uses.append(Use("Weather", "weather.example.com", "Norway", 3_000_000, 200_000, 4))
+            w.history._store(day_of(now - n * 86400), uses, 3600 * r.uniform(3, 9))
+        w.summary.when.setCurrentIndex(2)
+        w.summary._choose()
+        w.tabs.setCurrentIndex(gui.SUMMARY)
+        shot(w, "summary")
         # An invented QUIC session, opened with its own saved keys.
         import test_quic
         from wavelength import capfile

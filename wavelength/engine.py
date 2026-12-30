@@ -57,6 +57,7 @@ class Engine:
         self.local = set()
         self.on_live_packet = None  # Called with each stored live packet, on the decode thread.
         self.on_program = None  # Called with (program, connection), on the process thread.
+        self.on_retire = None  # Called with each connection that leaves the table, with the lock held.
         self.gate = None  # Capture rules (see gate.py). They apply to live packets only.
         self.reset("empty")
 
@@ -67,6 +68,7 @@ class Engine:
             self.source = source
             self.packets, self.next_no = [], 1
             self.conns, self.next_conn = collections.OrderedDict(), 1
+            self.past = {}  # Totals of connections that left the table: {(program, host, remote address): [received, sent, connections]}.
             self.names, self.private = {}, {}
             self.stats, self.voip = Stats(source == "live"), Voip()
             self.ignored, self.procs, self.openings, self.unowned = 0, {}, collections.OrderedDict(), False
@@ -178,9 +180,9 @@ class Engine:
         if c is None or (syn and c.state in ("closed", "reset")):
             if len(self.conns) >= MAX_CONNS:
                 for _ in range(MAX_CONNS // 10):
-                    self.stats.retire(self.conns.popitem(last=False)[1])
+                    self._retire(self.conns.popitem(last=False)[1])
             if c:  # The same ports are used again, so this one leaves the table.
-                self.stats.retire(c)
+                self._retire(c)
             c = self._new_conn(p, key[0])
             c.id, self.next_conn = self.next_conn, self.next_conn + 1
             self.conns[key] = c
@@ -198,6 +200,15 @@ class Engine:
         if p.proto not in ("TCP", "UDP", c.proto):
             c.app = p.proto
         return c
+
+    def _retire(self, c):
+        self.stats.retire(c)
+        if self.on_retire:
+            self.on_retire(c)
+        key = c.process, c.host, c.remote
+        if c.dir != "pass" and (key in self.past or len(self.past) < 20_000):
+            t = self.past.setdefault(key, [0, 0, 0])
+            t[0], t[1], t[2] = t[0] + c.in_b, t[1] + c.out_b, t[2] + 1
 
     def _count(self, p, c):
         if c:

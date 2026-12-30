@@ -2,6 +2,7 @@
 import os
 import re
 import signal
+import sqlite3
 import sys
 import threading
 import time
@@ -21,17 +22,20 @@ from .engine import MAX_PACKETS, Engine
 from .filters import FilterError, compile_filter, quote
 from .gate import Gate
 from .geo import CREDIT, CREDIT_URL, GEO
+from .history import History
 from .names import BOOK
 from .panels import Calls, FindBar, StatTable
 from .rules import Rules
 from .rules_view import GateView, RulesView
 from .settings_view import KeysDialog, LogDialog, NamesDialog, RemoteDialog, ReportDialog
+from .summary_view import SummaryView
 from .tools_view import LogsWindow, Player, WebWindow
 from .views import Connections, Details, PacketModel, StreamWindow
 from .watch import Watch
 
 LOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logo.png")
 SAMPLE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "samples", "sample.pcap")
+SUMMARY, PACKETS, CONNS, STATS, RULES, CALLS = range(6)  # The tabs.
 FILTER_HELP = """<p style='white-space:pre'><b>Filter examples</b>
 443                                    a port
 192.168.1.20                      an address
@@ -81,6 +85,9 @@ class MainWindow(QMainWindow):
         self.player, self.logs_window = Player(self), None
         watch = settings.get("watch")
         self.watch = Watch(self.rules.post, os.path.join(folder, "known.json"), watch if isinstance(watch, dict) else {})
+        past = settings.get("history")
+        self.history = History(os.path.join(folder, "history.db"), past if isinstance(past, dict) else {})
+        self.engine.on_retire = self.history.retired
         self.engine.on_live_packet = self.live_packet
         self.engine.on_program = self.watch.program
         problems = [text for text in (
@@ -106,9 +113,13 @@ class MainWindow(QMainWindow):
         self.saver = QTimer(self)
         self.saver.timeout.connect(self.save_known)
         self.saver.start(30_000)
+        self.adder = QTimer(self)
+        self.adder.timeout.connect(self.add_history)
+        self.adder.start(5000)
         if problems:
             QTimer.singleShot(0, lambda: self.warn("Some of your settings were not loaded", "\n\n".join(problems)))
         self.tick()
+        self.refresh_tab()
 
     # ---- layout ----
     def _build(self):
@@ -242,7 +253,11 @@ class MainWindow(QMainWindow):
 
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
-        for w, name in ((packets, "Packets"), (self.conns, "Connections"), (stats, "Statistics"), (self.rule_tabs, "Rules"),
+        self.summary = SummaryView(self.engine, self.history)
+        self.summary.use_filter.connect(self.show_only)
+        self.summary.changed.connect(self.save_settings)
+        self.summary.forget.connect(self.forget_history)
+        for w, name in ((self.summary, "Summary"), (packets, "Packets"), (self.conns, "Connections"), (stats, "Statistics"), (self.rule_tabs, "Rules"),
                         (calls, "Calls")):
             self.tabs.addTab(w, name)
         self.tabs.currentChanged.connect(self.refresh_tab)
@@ -281,9 +296,9 @@ class MainWindow(QMainWindow):
         add(m, "Show log files in Finder", self.show_logs)
         add(m, "Capture on another computer…", self.ask_remote)
         add(m, "HTTPS keys…", self.key_settings)
-        add(m, "Capture rules…", lambda: (self.tabs.setCurrentIndex(3), self.rule_tabs.setCurrentIndex(1)))
+        add(m, "Capture rules…", lambda: (self.tabs.setCurrentIndex(RULES), self.rule_tabs.setCurrentIndex(1)))
         m = self.menuBar().addMenu("View")
-        add(m, "Filter", lambda: (self.tabs.setCurrentIndex(0), self.filter.setFocus(), self.filter.selectAll()), "Ctrl+F")
+        add(m, "Filter", lambda: (self.tabs.setCurrentIndex(PACKETS), self.filter.setFocus(), self.filter.selectAll()), "Ctrl+F")
         add(m, "Find in packets…", self.open_find, "Ctrl+Alt+F")
         add(m, "Find next", lambda: self.find_next(1), "Ctrl+G")
         add(m, "Find previous", lambda: self.find_next(-1), "Ctrl+Shift+G")
@@ -291,7 +306,7 @@ class MainWindow(QMainWindow):
         add(m, "Address names…", self.edit_names)
         m.addSeparator()
         add(m, "Save filter as rule…", lambda: self.rules_view.add(self.filter.text()), "Ctrl+D")
-        for i, name in enumerate(("Packets", "Connections", "Statistics", "Rules", "Calls")):
+        for i, name in enumerate(("Summary", "Packets", "Connections", "Statistics", "Rules", "Calls")):
             add(m, name, lambda i=i: self.tabs.setCurrentIndex(i), "Ctrl+%d" % (i + 1))
 
     def load_interfaces(self):
@@ -319,6 +334,7 @@ class MainWindow(QMainWindow):
         except capture.CaptureError as e:
             self.log.end()
             return self.warn("Capture did not start", str(e))
+        self.history.begin(time.time())
         self.schedule.begin(time.time())
         self.unsaved, self.title = True, "Live capture on " + self.capture.iface
         self.tick()
@@ -371,8 +387,26 @@ class MainWindow(QMainWindow):
     def end_live(self):
         """Call after the capture threads have stopped."""
         self.log.end()
+        self.add_history(True)
         self.save_known()
         self.scheduled_report(True)
+
+    def add_history(self, last=False):
+        if last:
+            self.history.end(self.engine, time.time())
+        else:
+            self.history.collect(self.engine, time.time())
+        if self.history.problem:
+            text, self.history.problem = self.history.problem, ""
+            self.warn("Problem with the history", text)
+
+    def forget_history(self):
+        if QMessageBox.question(self, "Delete the history?", "This deletes all daily totals. It can't be undone.") == Buttons.Yes:
+            try:
+                self.history.forget()
+            except (OSError, sqlite3.Error) as e:
+                self.warn("The history was not deleted", str(e))
+            self.summary.refresh(True)
 
     def scheduled_report(self, last=False):
         try:
@@ -471,7 +505,7 @@ class MainWindow(QMainWindow):
         try:
             store.save(self.settings_path, {"log": self.log.settings, "watch": self.watch.settings,
                                             "report": self.schedule.settings, "keys": self.keys.path,
-                                            "remote": self.remote})
+                                            "remote": self.remote, "history": self.history.settings})
         except OSError as e:
             self.warn("The settings were not saved", str(e))
 
@@ -630,6 +664,7 @@ class MainWindow(QMainWindow):
 
     def clear(self):
         if not self.loading and self.may_discard():
+            self.add_history()
             self.engine.reset("live" if self.capture.running else "empty")
             self.unsaved = self.capture.running
             if not self.capture.running:
@@ -684,6 +719,8 @@ class MainWindow(QMainWindow):
             (name, n, note), self.load_result, self.loading = self.load_result, None, None
             if n:
                 self.title, self.unsaved = name, False
+                if self.tabs.currentIndex() == SUMMARY:
+                    self.tabs.setCurrentIndex(PACKETS)
             self.refresh_tab()
             if note:
                 self.warn("Opened part of the file" if n else "Could not open the file", note)
@@ -691,11 +728,11 @@ class MainWindow(QMainWindow):
         if alerts:
             self.rules_view.add_alerts(alerts)
             self.unseen += len(alerts)
-        if self.tabs.currentIndex() == 3 and self.rule_tabs.currentIndex() == 0:
+        if self.tabs.currentIndex() == RULES and self.rule_tabs.currentIndex() == 0:
             self.unseen = 0
         name = "Rules (%d new)" % self.unseen if self.unseen else "Rules"
-        if self.tabs.tabText(3) != name:
-            self.tabs.setTabText(3, name)
+        if self.tabs.tabText(RULES) != name:
+            self.tabs.setTabText(RULES, name)
         if self.capture.error:
             msg, self.capture.error = self.capture.error, ""
             self.capture.stop()  # Waits for the last packets to be decoded.
@@ -736,24 +773,26 @@ class MainWindow(QMainWindow):
 
     def refresh_tab(self):
         e, i = self.engine, self.tabs.currentIndex()
-        if i == 1:
+        if i == SUMMARY:
+            self.summary.refresh()
+        elif i == CONNS:
             with e.lock:
                 rows, epoch = e.conn_rows(), e.epoch
             self.conns.refresh(rows, epoch)
-        elif i == 3:
+        elif i == RULES:
             self.rules_view.watch_bar.refresh()
-        elif i == 4:
+        elif i == CALLS:
             with e.lock:
                 rows, epoch = e.call_rows(), e.epoch
             self.calls.refresh(rows, epoch)
-        elif i == 2 and self.stat_tabs.currentIndex():
+        elif i == STATS and self.stat_tabs.currentIndex():
             view, make = self.stat_views[self.stat_tabs.currentIndex() - 1]
             with e.lock:
                 table, epoch = make(e), e.epoch
             view.refresh(table, epoch)
             if GEO.problem:
                 self.credit.setText(GEO.problem)
-        elif i == 2:
+        elif i == STATS:
             line = e.timeline(self.capture.running)
             self.graph.set_data(line)
             self.pie.set_data(e.protocol_totals())
@@ -785,7 +824,7 @@ class MainWindow(QMainWindow):
         if self.filter_fn and not self.filter_fn(p):
             self.show_only("")
         self.tick()
-        self.tabs.setCurrentIndex(0)
+        self.tabs.setCurrentIndex(PACKETS)
         if p in self.model.rows:
             self.table.selectRow(self.model.rows.index(p))
             self.table.scrollTo(self.table.currentIndex(), QAbstractItemView.ScrollHint.PositionAtCenter)
@@ -794,7 +833,7 @@ class MainWindow(QMainWindow):
         self.filter.setText(text)
         self.typing.stop()
         self.apply_filter()
-        self.tabs.setCurrentIndex(0)
+        self.tabs.setCurrentIndex(PACKETS)
 
     def packet_menu(self, pos):
         i = self.table.indexAt(pos)
@@ -863,7 +902,7 @@ class MainWindow(QMainWindow):
         self.show_only("%s and %s" % (now, expr) if now else expr)
 
     def ignore(self, expr):
-        self.tabs.setCurrentIndex(3)
+        self.tabs.setCurrentIndex(RULES)
         self.rule_tabs.setCurrentIndex(1)
         self.gate_view.add(expr)
 
@@ -893,7 +932,7 @@ class MainWindow(QMainWindow):
 
     # ---- search ----
     def open_find(self):
-        self.tabs.setCurrentIndex(0)
+        self.tabs.setCurrentIndex(PACKETS)
         self.find.show()
         self.find.field.setFocus()
         self.find.field.selectAll()
@@ -998,8 +1037,9 @@ class MainWindow(QMainWindow):
         self.player.stop()
         if self.logs_window:
             self.logs_window.stopping.set()
-        for t in (self.timer, self.slow, self.saver, self.typing):
+        for t in (self.timer, self.slow, self.saver, self.adder, self.typing):
             t.stop()
+        self.history.close()
 
 
 def check():
