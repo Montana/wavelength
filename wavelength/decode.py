@@ -2,6 +2,7 @@
 
 The full field tree comes from Scapy (see tree.py) and is built for one packet at a time.
 """
+import functools
 import socket
 import struct
 
@@ -43,18 +44,42 @@ PROTOCOLS = {"ethernet", "vlan", "arp", "ipv4", "ipv6", "tcp", "udp", "icmp", "i
              "gre", "esp", "ah", "sctp", "ospf", "lldp", "eapol", "loopback", "sip", "rtp", "rtcp"} | protocols.NAMES
 
 
+# The same addresses come back in packet after packet, so their text is remembered.
+@functools.lru_cache(20_000)
+def _address(raw):
+    if len(raw) == 6:
+        return raw.hex(":")
+    return socket.inet_ntop(socket.AF_INET if len(raw) == 4 else socket.AF_INET6, raw)
+
+
+def _text(b, i, n):
+    raw = bytes(b[i:i + n])
+    if len(raw) < n:
+        raise IndexError
+    return _address(raw)
+
+
 def ip4(b, i):
-    return "%d.%d.%d.%d" % (b[i], b[i + 1], b[i + 2], b[i + 3])
+    return _text(b, i, 4)
 
 
 def ip6(b, i):
-    return socket.inet_ntop(socket.AF_INET6, bytes(b[i:i + 16]))
+    return _text(b, i, 16)
 
 
 def mac(b, i):
-    if i + 6 > len(b):
-        raise IndexError
-    return ":".join("%02x" % x for x in b[i:i + 6])
+    return _text(b, i, 6)
+
+
+@functools.lru_cache(256)
+def flag_names(flags):
+    return ", ".join(name for m, name in FLAGS if flags & m) or "No flags"
+
+
+@functools.lru_cache(5000)
+def together(protos):
+    """One tuple for all packets with the same layers."""
+    return protos
 
 
 def printable(raw, limit=400):
@@ -227,7 +252,7 @@ def _tcp(d, i):
     d.pay = min(i + hl, d.end)
     n = d.end - d.pay
     d.layer("TCP")
-    d.info = "%s seq %d" % (", ".join(name for m, name in FLAGS if flags & m) or "No flags", d.seq) + \
+    d.info = "%s seq %d" % (flag_names(flags), d.seq) + \
         (" ack %d" % d.ack if flags & 16 else "") + (" %d bytes" % n if n else "")
     if n:
         _app(d, _tcp_app)

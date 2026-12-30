@@ -4,7 +4,7 @@ from bisect import bisect_right
 
 from PySide6.QtCore import QEvent, QAbstractTableModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QFont, QGuiApplication, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QComboBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
+from PySide6.QtWidgets import (QTableView, QDialog, QFileDialog, QHBoxLayout, QComboBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
                                QPushButton, QSplitter, QTabWidget, QTextEdit, QTreeWidget,
                                QToolTip, QTreeWidgetItem, QVBoxLayout)
 
@@ -116,6 +116,19 @@ class PacketModel(QAbstractTableModel):
             self.beginRemoveRows(QModelIndex(), 0, n - 1)
             del self.rows[:n]
             self.endRemoveRows()
+
+
+class PacketTable(QTableView):
+    """Drawing asks Python for a thousand values, and each one would wait behind the thread that decodes packets.
+    Holding the engine's lock makes that thread wait instead. The capture's reader keeps new packets meanwhile."""
+
+    def __init__(self, lock):
+        super().__init__()
+        self.lock = lock
+
+    def paintEvent(self, e):
+        with self.lock:
+            super().paintEvent(e)
 
 
 class HexView(QPlainTextEdit):

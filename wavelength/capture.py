@@ -1,17 +1,15 @@
 """Live capture.
 
-    capture thread: reads raw frames from Scapy's BPF socket and queues them, nothing else
-    decode thread:  takes frames off the queue, summarises them and adds them to the engine
+    reader process: reads raw frames from Scapy's BPF socket and keeps them until they are asked for (see reader.py)
+    decode thread:  takes frames from the reader, summarises them and adds them to the engine
     process thread: asks macOS which program owns each connection (see programs.py)
 
 The window never waits for these threads. It reads new packets from the engine on a timer.
 """
-import ctypes
 import fcntl
 import os
 import queue
 import re
-import select
 import struct
 import subprocess
 import sys
@@ -24,18 +22,19 @@ from scapy.arch.bpf.consts import BIOCGDLT
 from scapy.error import Scapy_Exception
 from scapy.interfaces import get_working_ifaces
 
+from . import reader
 from .capfile import CaptureFormatError, read_packets
 from .engine import local_addresses
 from .programs import Programs
 
 # Scapy asks for 64 KB. A larger kernel buffer loses fewer packets during bursts.
 supersocket.BPF_BUFFER_LENGTH = 512 * 1024
-HEADER = supersocket.bpf_hdr
-HEADER_LEN = ctypes.sizeof(HEADER)
 
 
 SSH = "/usr/bin/ssh"
-MAX_WAITING = 300_000_000  # Bytes that wait to be decoded.
+# Bytes that wait to be decoded: a sixteenth of the memory, between 300 MB and 4 GB.
+MAX_WAITING = max(300_000_000, min(4_000_000_000, os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 16))
+READER = [sys.executable, "--read-packets"] if getattr(sys, "frozen", False) else [sys.executable, "-I", reader.__file__]
 
 
 class CaptureError(Exception):
@@ -95,26 +94,13 @@ def access_command():
             'network packets on this Mac." with administrator privileges' % script]
 
 
-def split_frames(buf):
-    """Split one BPF read into (timestamp, data, original length)."""
-    out, i = [], 0
-    while i + HEADER_LEN <= len(buf):
-        h = HEADER.from_buffer_copy(buf, i)
-        if h.bh_hdrlen < 18:
-            break
-        start = i + h.bh_hdrlen
-        out.append((h.bh_tstamp.tv_sec + h.bh_tstamp.tv_usec * 1e-6,
-                    bytes(buf[start:start + h.bh_caplen]), h.bh_datalen))
-        i += (h.bh_hdrlen + h.bh_caplen + 3) & ~3
-    return out
-
-
 class Capture:
     def __init__(self, engine):
         self.engine = engine
         self.running, self.iface, self.error = False, "", ""
         self.dropped = self.kernel_dropped = 0
-        self._stop, self._threads, self._far = threading.Event(), [], None
+        self._stop, self._threads, self._far, self._child = threading.Event(), [], None, None
+        self._hurry, self.skipped = False, 0
 
     def start_remote(self, command, label):
         """Capture on another computer. command writes a pcap stream to its output."""
@@ -184,12 +170,17 @@ class Capture:
         self.engine.local = local_addresses()
         self.engine.reset("live")
         self.iface, self.error, self.dropped, self.kernel_dropped = iface, "", 0, 0
-        self._stop, frames = threading.Event(), queue.Queue(maxsize=50_000)
-        self.running, self.waiting = True, 0
-        sys.setswitchinterval(0.0005)  # Python threads take turns. Long turns would leave the reader waiting while the kernel's buffer fills.
+        self._stop, self._hurry, self.skipped = threading.Event(), False, 0
+        try:
+            self._child = subprocess.Popen(READER + [str(x) for x in (sock.fileno(), sock.get_blen() or 65536, MAX_WAITING)], bufsize=1 << 20,
+                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, pass_fds=(sock.fileno(),))
+        except OSError as e:
+            sock.close()
+            raise CaptureError("Could not start reading. %s" % e) from e
+        self.running = True
+        sys.setswitchinterval(0.0005)  # Python threads take turns. Short ones keep the window quick while packets are decoded.
         self._threads = [threading.Thread(target=t, args=a, daemon=True, name=n) for t, a, n in (
-            (self._read, (sock, frames, self._stop), "capture"),
-            (self._decode, (link, frames), "decode"),
+            (self._decode, (sock, link, self._child, self._stop), "decode"),
             (Programs().run, (self.engine, self._stop), "processes"))]
         for t in self._threads:
             t.start()
@@ -199,36 +190,50 @@ class Capture:
         if self._far:
             self._far.terminate()
             self._far = None
+        if self._child:
+            self._child.stdin.close()  # The reader sends what it still has, then ends.
+            self._threads[0].join(5)
+            self._hurry = True  # Too much is left. Only count the rest.
+            self._child = None
         for t in self._threads[:2]:
             t.join(5)
         self._threads = []
 
-    def _read(self, sock, frames, stop):
-        size, next_stats = sock.get_blen() or 65536, 0
+    def _decode(self, sock, link, child, stop):
+        problem, next_stats = "", 0
         try:
-            while not stop.is_set():
-                if select.select([sock.fileno()], [], [], 0.2)[0]:
-                    raw = os.read(sock.fileno(), size)  # Split later, because the next packets are already arriving.
-                    try:
-                        if self.waiting > MAX_WAITING:
-                            raise queue.Full
-                        frames.put_nowait(raw)
-                        self.waiting += len(raw)
-                    except queue.Full:  # Decoding has fallen behind. Count the loss and go on.
-                        self.dropped += len(split_frames(raw))
+            while True:
+                head = child.stdout.read(reader.HEAD.size)
+                if len(head) < reader.HEAD.size:
+                    problem = "The reader ended unexpectedly"
+                    break
+                size, lost = reader.HEAD.unpack(head)
+                if size > reader.END:
+                    problem = os.strerror(lost)
+                    break
+                self.dropped = lost + self.skipped
+                if size == reader.END:
+                    break
+                frames = reader.split(child.stdout.read(size))
+                if self._hurry:
+                    self.skipped += len(frames)
+                    continue
+                for ts, data, length in frames:
+                    self.engine.ingest(ts, link, data, length, True)
+                if len(frames) > 100:
+                    time.sleep(0.0002)  # Lets the window have its turn.
                 if time.monotonic() > next_stats:
                     next_stats = time.monotonic() + 1
                     self.kernel_dropped = sock.get_stats()[1] or 0
+            self.kernel_dropped = sock.get_stats()[1] or self.kernel_dropped
         except OSError as e:
-            self.error = "Capture on %s stopped: %s." % (self.iface, e.strerror or e)
+            problem = e.strerror or str(e)
         finally:
+            if problem and not stop.is_set():
+                self.error = "Capture on %s stopped: %s." % (self.iface, problem)
             stop.set()
+            child.kill()
+            child.wait()
+            child.stdout.close()
             sock.close()
-            frames.put(None)
             self.running = False
-
-    def _decode(self, link, frames):
-        while (raw := frames.get()) is not None:
-            self.waiting -= len(raw)
-            for ts, data, length in split_frames(raw):
-                self.engine.ingest(ts, link, data, length, True)

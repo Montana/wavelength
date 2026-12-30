@@ -5,7 +5,7 @@ import re
 import subprocess
 import threading
 
-from .decode import dissect
+from .decode import dissect, together
 from .gate import allows
 from .quic import Opening
 from .stats import Stats
@@ -78,10 +78,9 @@ class Engine:
         d = dissect(link, data)
         p = Packet()
         p.ts, p.link, p.data, p.length = ts, link, data, length
-        for k in ("src", "dst", "sport", "dport", "proto", "smac", "dmac", "flags", "seq", "ack",
-                  "info", "pay", "end"):
-            setattr(p, k, getattr(d, k))
-        p.protos = tuple(d.protos)
+        p.src, p.dst, p.sport, p.dport, p.proto, p.smac, p.dmac = d.src, d.dst, d.sport, d.dport, d.proto, d.smac, d.dmac
+        p.flags, p.seq, p.ack, p.info, p.pay, p.end = d.flags, d.seq, d.ack, d.info, d.pay, d.end
+        p.protos = together(tuple(d.protos))
         p.has_ports = "tcp" in p.protos or "udp" in p.protos
         with self.lock:
             p.no = self.next_no

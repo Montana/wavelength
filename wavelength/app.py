@@ -12,7 +12,7 @@ from PySide6.QtCore import QEvent, QProcess, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication, QIcon, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog,
                                QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton,
-                               QSplitter, QTableView, QTabWidget, QToolBar, QVBoxLayout, QWidget)
+                               QSplitter, QTabWidget, QToolBar, QVBoxLayout, QWidget)
 
 from . import audio, capfile, capture, report, store, summary, theme, tls, tree, web
 from .charts import Bandwidth, ProtocolPie, human, rate
@@ -32,7 +32,7 @@ from .settings_view import KeysDialog, LogDialog, NamesDialog, RemoteDialog, Rep
 from .slow_view import SlowWindow
 from .summary_view import SummaryView
 from .tools_view import LogsWindow, Player, WebWindow
-from .views import Connections, Details, PacketModel, StreamWindow
+from .views import Connections, Details, PacketModel, PacketTable, StreamWindow
 from .watch import Watch
 
 LOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logo.png")
@@ -162,7 +162,7 @@ class MainWindow(QMainWindow):
         for w in (self.iface, self.start_button, self.promisc, self.filter, self.stream_button):
             bar.addWidget(w)
 
-        self.table = QTableView()
+        self.table = PacketTable(self.engine.lock)
         self.table.setModel(self.model)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

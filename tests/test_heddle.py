@@ -87,8 +87,61 @@ class Decode(unittest.TestCase):
 
 
 class Capture(unittest.TestCase):
+    def reading(self, room, blocks, stop=True, wait=0.0):
+        """What the reader process sends for these reads: ([(lost so far, bytes)], last size, last number)."""
+        import socket
+        import subprocess
+        from wavelength import reader
+        a, b = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        a.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
+        child = subprocess.Popen([sys.executable, "-I", reader.__file__, str(b.fileno()), "65536", str(room)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 pass_fds=(b.fileno(),))
+        with a, b, child:
+            for x in blocks:
+                while True:
+                    try:
+                        a.send(x)
+                        break
+                    except OSError:  # Full. The reader needs a moment.
+                        time.sleep(.001)
+            time.sleep(wait)
+            child.stdin.close()
+            out = []
+            while True:
+                size, n = reader.HEAD.unpack(child.stdout.read(reader.HEAD.size))
+                if size >= reader.END:
+                    return out, size - reader.END, n
+                out.append((n, child.stdout.read(size)))
+
+    def test_reader_process(self):
+        rec = struct.pack("<IIIIH", 5, 250000, 1000, 1000, 18) + bytes(1002)
+        blocks = [struct.pack("<I", i) + rec * 3 for i in range(300)]
+        out, end, lost = self.reading(10 ** 8, blocks)
+        self.assertEqual(([x for _, x in out][:len(blocks)], end, lost), (blocks, 0, 0))
+        blocks = [rec * 3] * 300  # Nobody takes the packets until the end, so most of them don't fit.
+        out, end, lost = self.reading(100_000, blocks, wait=.3)
+        self.assertEqual((end, lost > 0, len(out) * 3 + lost), (0, True, 900))
+
+    def test_reader_ends_early(self):
+        from unittest import mock
+        from wavelength import capture, engine
+        for code, words in (("import sys; sys.exit()", "ended unexpectedly"),
+                            ("import os,struct; os.write(1, struct.pack('<IQ', 0xFFFFFFF1, 6))", "Device not configured")):
+            sock = mock.Mock(fileno=lambda: 0, get_blen=lambda: 4096, get_stats=lambda: (0, 0))
+            c = capture.Capture(engine.Engine())
+            with mock.patch.object(capture.supersocket, "L2bpfListenSocket", lambda **k: sock), mock.patch.object(
+                    capture.fcntl, "ioctl", lambda *a: struct.pack("I", 1)), mock.patch.object(capture, "READER", [sys.executable, "-c", code]):
+                c.start("en0", False)
+                end = time.time() + 10
+                while c.running and time.time() < end:
+                    time.sleep(.01)
+            self.assertIn(words, c.error)
+            self.assertFalse(c.running)
+            self.assertTrue(sock.close.called)
+            c.stop()
+
     def test_split_frames(self):
-        from wavelength.capture import split_frames
+        from wavelength.reader import split as split_frames
         frame = lambda data, orig: struct.pack("<IIIIH", 5, 250000, len(data), orig, 18) + data + \
             b"\0" * (-(18 + len(data)) % 4)
         self.assertEqual(split_frames(frame(b"abcde", 5) + frame(b"xy", 90)), [(5.25, b"abcde", 5), (5.25, b"xy", 90)])
