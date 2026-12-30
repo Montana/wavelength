@@ -20,15 +20,25 @@ SAME = {"TLS": {"tls"}, "DNS": {"dns"}, "mDNS": {"mdns"}, "LLMNR": {"llmnr"}, "H
         "NTP": {"ntp"}, "SSH": {"ssh"}, "STUN": {"stun", "classicstun"}, "ARP": {"arp"}, "ICMP": {"icmp"}, "ICMPv6": {"icmpv6"}, "IGMP": {"igmp"}, "SIP": {"sip"},
         "RTP": {"rtp"}, "RTCP": {"rtcp"}, "SMTP": {"smtp"}, "POP3": {"pop"}, "IMAP": {"imap"}, "FTP": {"ftp"}, "Telnet": {"telnet"}, "SMB": {"smb", "smb2", "nbss"},
         "RTSP": {"rtsp"}, "MQTT": {"mqtt"}, "RDP": {"rdp", "tpkt", "cotp"}, "LDAP": {"ldap"}, "SNMP": {"snmp"}, "OpenVPN": {"openvpn"}, "IKE": {"isakmp", "ike", "udpencap", "esp"},
-        "TFTP": {"tftp"}, "Syslog": {"syslog"}, "RADIUS": {"radius"}, "NetBIOS": {"nbns", "nbdgm"}, "WireGuard": {"wg"}}
-KNOWN = {theirs: ours for ours, names in SAME.items() for theirs in names}
+        "TFTP": {"tftp"}, "Syslog": {"syslog"}, "RADIUS": {"radius"}, "NetBIOS": {"nbns", "nbdgm"}, "WireGuard": {"wg"},
+        "PostgreSQL": {"pgsql"}, "MySQL": {"mysql", "mysqlx"}, "Redis": {"resp"}, "MongoDB": {"mongo"}, "TDS": {"tds"}, "Memcached": {"memcache"}, "AMQP": {"amqp"},
+        "Kafka": {"kafka"}, "NATS": {"nats"}, "IRC": {"irc"}, "XMPP": {"xmpp"}, "AFP": {"dsi", "afp"}, "NFS": {"rpc", "nfs"}, "RPC": {"rpc", "portmap"}, "iSCSI": {"iscsi"},
+        "VNC": {"vnc"}, "Kerberos": {"kerberos"}, "LPD": {"lpd"}, "rsync": {"rsync"}, "Git": {"git"}, "SOCKS": {"socks"}, "PPTP": {"pptp"},
+        "BGP": {"bgp"}, "Modbus": {"mbtcp", "modbus"}, "Oracle": {"tns"}, "Cassandra": {"cql"}, "NATPMP": {"nat-pmp", "portcontrol"}, "WSD": {"wsdd", "xml"},
+        "CoAP": {"coap"}, "L2TP": {"l2tp"}, "VXLAN": {"vxlan"}, "RIP": {"rip"}, "BACnet": {"bvlc"}, "NetFlow": {"cflow"}, "sFlow": {"sflow"}, "WOL": {"wol"},
+        "HSRP": {"hsrp"}, "DTLS": {"dtls"}, "BitTorrent": {"bittorrent", "bt-dht"}, "DCERPC": {"dcerpc"}, "STP": {"stp"}, "CDP": {"cdp"}, "VRRP": {"vrrp"},
+        "PIM": {"pim"}, "EIGRP": {"eigrp"}, "LACP": {"lacp", "slow"}, "PTP": {"ptp"}}
+KNOWN = {theirs: ours for ours, names in SAME.items() for theirs in names if theirs != "xml"}
 
 
 def tshark(raw):
     # One packet at a time, as Wavelength does it, without putting streams together first.
     cmd = ["tshark", "-n", "-r", "-", "-T", "fields", "-E", "separator=/t", "-E", "occurrence=f", "-o", "tcp.desegment_tcp_streams:FALSE",
            "-o", "ip.defragment:FALSE", "-o", "ipv6.defragment:FALSE"] + [x for f in FIELDS for x in ("-e", f)]
-    r = subprocess.run(cmd, input=raw, capture_output=True)
+    try:
+        r = subprocess.run(cmd, input=raw, capture_output=True, timeout=60)  # Some of Wireshark's own test files keep it busy forever.
+    except subprocess.TimeoutExpired:
+        return []
     return [dict(zip(FIELDS, x.split("\t"))) for x in r.stdout.decode("utf-8", "replace").splitlines()]
 
 

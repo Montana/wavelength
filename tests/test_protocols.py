@@ -44,6 +44,34 @@ CASES = (("tcp", 25, b"MAIL FROM:<a@b.c>\r\n", "SMTP", "MAIL FROM:<a@b.c>"), ("t
          ("udp", 4500, bytes(4) + bytes(range(1, 17)) + b"\x2e\x20\x23\x08" + bytes(8), "IKE", "Sign in, version 2"), ("udp", 4500, b"\xff", "IKE", "NAT keepalive"), ("udp", 69, b"\0\1boot.img\0octet\0", "TFTP", "Read request for boot.img"),
          ("udp", 514, b"<34>su: failed\n", "Syslog", "<34>su: failed"), ("udp", 1812, b"\1\7\0\x14" + bytes(16), "RADIUS", "Access request"),
          ("udp", 137, NBNS, "NetBIOS", "Query for PRINTER"))
+be = lambda *x: struct.pack(">%dI" % len(x), *x)
+CASES += (("tcp", 5432, be(16, 196608) + b"user\0a\0\0", "PostgreSQL", "Connect"), ("tcp", 5432, b"Q" + be(30) + b"select 'secret' from t\0", "PostgreSQL", "Query: SELECT"),
+          ("tcp", 5432, b"p" + be(11) + b"secret\0", "PostgreSQL", "Password (hidden)"), ("tcp", 5432, be(8, 80877103), "PostgreSQL", "Ask for TLS"),
+          ("tcp", 3306, b"\x16\0\0\0\x03INSERT INTO t VALUES(1", "MySQL", "Query: INSERT"), ("tcp", 3306, b"\x0a\0\0\0\x0a8.4.0\0abc", "MySQL", "Server version 8.4.0"),
+          ("tcp", 6379, b"*2\r\n$4\r\nAUTH\r\n$6\r\nsecret\r\n", "Redis", "Command AUTH"), ("tcp", 6379, b"-ERR secret\r\n", "Redis", "Error reply"),
+          ("tcp", 27017, struct.pack("<iiii", 52, 1, 0, 2013) + bytes(5) + b"\x20\0\0\0\x02find\0secret", "MongoDB", "Command find"),
+          ("tcp", 1433, b"\x01\x01\0\x20" + bytes(28), "TDS", "Query"), ("tcp", 11211, b"get secret\r\n", "Memcached", "get"),
+          ("tcp", 5672, b"AMQP\0\0\x09\x01", "AMQP", "Version 0.9.1"), ("tcp", 5672, b"\1\0\1\0\0\0\x04\0\x3c\0\x28\xce", "AMQP", "Publish"),
+          ("tcp", 9092, be(14) + b"\0\x03\0\x01\0\0\0\5\0\4test", "Kafka", "Metadata request"), ("tcp", 4222, b"PUB secret 5\r\nhello\r\n", "NATS", "PUB"),
+          ("tcp", 6667, b":ann!a@b PRIVMSG #x :secret\r\n", "IRC", "PRIVMSG"), ("tcp", 5222, b"<message to='a@b'><body>secret", "XMPP", "Message"),
+          ("tcp", 1521, b"\0\x0c\0\0\1\0\0\0abcd", "Oracle", "Connect"), ("tcp", 9042, b"\4\0\0\1\7" + be(4) + b"abcd", "Cassandra", "Query"),
+          ("tcp", 548, b"\0\4\0\1" + bytes(12), "AFP", "Open session"), ("tcp", 2049, be(0x80000028, 1, 0, 2, 100003, 3, 6, 0, 0, 0, 0), "NFS", "NFS version 3, Read"),
+          ("udp", 111, be(1, 0, 2, 100000, 2, 3, 0, 0, 0, 0), "RPC", "Port list version 2, call 3"), ("tcp", 3260, b"\x43" + bytes(47), "iSCSI", "Sign in"),
+          ("tcp", 5900, b"RFB 003.889\n", "VNC", "RFB 003.889"), ("tcp", 5907, b"RFB 003.008\n", "VNC", "RFB 003.008"), ("tcp", 5900, b"\4\1\0\0\0\0\0s", "VNC", "Screen sharing, 8 bytes"),
+          ("tcp", 88, be(4) + b"\x6a\x81\0\0", "Kerberos", "Sign-in request"), ("udp", 88, b"\x7e\x40\0\0", "Kerberos", "Error"),
+          ("tcp", 515, b"\2queue\n", "LPD", "Receive a job"), ("tcp", 9100, b"%!PS-Adobe", "JetDirect", "Print data, 10 bytes"), ("tcp", 873, b"@RSYNCD: 31.0\n", "rsync", "@RSYNCD: 31.0"),
+          ("tcp", 9418, b"0020git-upload-pack /a.git\0host=b\0", "Git", "git-upload-pack /a.git"), ("tcp", 1080, b"\5\1\0", "SOCKS", "Version 5, sign-in method"),
+          ("tcp", 1723, b"\0\x9c\0\1\x1a\x2b\x3c\x4d\0\1\0\0", "PPTP", "Control message 1"), ("tcp", 179, b"\xff" * 16 + b"\0\x13\4", "BGP", "Keepalive"),
+          ("tcp", 502, b"\0\1\0\0\0\6\1\3\0\0\0\2", "Modbus", "Read holding registers"), ("tcp", 49155, b"\5\0\x0b\3\x10\0\0\0\x18\0\0\0" + bytes(12), "DCERPC", "Connect"),
+          ("tcp", 9999, b"\x13BitTorrent protocol" + bytes(48), "BitTorrent", "Handshake"), ("udp", 9999, b"d1:ad2:id2:abe1:q4:ping1:t2:aa1:y1:qe", "BitTorrent", "Search for peers, question"),
+          ("udp", 5351, b"\0\0", "NATPMP", "Ask for public address"), ("udp", 5351, b"\2\x81" + bytes(58), "NATPMP", "Open a port reply"),
+          ("udp", 3702, b"<a>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</a>", "WSD", "Probe"), ("udp", 5683, b"\x40\1\0\1\xb4test", "CoAP", "GET"),
+          ("udp", 5683, b"\x60\x45\0\1", "CoAP", "Reply 2.05"), ("udp", 50000, b"\x16\xfe\xff" + bytes(8) + b"\0\4\1\0\0\0", "DTLS", "Client hello"),
+          ("udp", 50000, b"\x17\xfe\xfd\0\1" + bytes(6) + b"\0\4abcd", "DTLS", "Application data"), ("udp", 1701, b"\xc8\2" + bytes(10), "L2TP", "Control"),
+          ("udp", 4789, b"\x08\0\0\0\0\0\x2a\0" + bytes(30), "VXLAN", "Network 42"), ("udp", 520, b"\2\2\0\0" + bytes(20), "RIP", "Routes"),
+          ("udp", 47808, b"\x81\x0b\0\6ab", "BACnet", "Broadcast"), ("udp", 2055, b"\0\5\0\3" + bytes(40), "NetFlow", "Version 5, 3 records"),
+          ("udp", 6343, b"\0\0\0\5" + bytes(30), "sFlow", "Version 5"), ("udp", 9, b"\xff" * 6 + bytes(range(6)) * 16, "WOL", "Wake 00:01:02:03:04:05"),
+          ("udp", 1985, b"\0\0\x10\3" + bytes(16), "HSRP", "Hello"), ("udp", 319, b"\0\2" + bytes(42), "PTP", "Sync"))
 
 
 class Protocols(unittest.TestCase):
@@ -58,6 +86,37 @@ class Protocols(unittest.TestCase):
             e.ingest(1, 1, d.b, len(d.b), False)
             self.assertTrue(tree.for_packet(e.packets[0]))
             self.assertTrue(compile_filter(proto.lower())(e.packets[0]))
+
+    def test_new_ones_need_the_right_contents(self):
+        """Random data and cut packets on the known ports must neither fail nor show what they hold."""
+        from wavelength import protocols
+        r = random.Random(3)
+        for kind, port, data, proto, info in CASES:
+            for n in range(len(data)):
+                self.assertNotIn("malformed", dissect(1, self.frame(kind, port, data[:n])).info)
+            self.assertNotIn("secret", dissect(1, self.frame(kind, port, data)).info)
+        wrong = 0
+        for kind, table in (("tcp", protocols.TCP), ("udp", protocols.UDP)):
+            for _ in range(20_000):
+                self.assertNotIn("malformed", (d := dissect(1, self.frame(kind, r.choice(list(table)), r.randbytes(r.randrange(1, 90))))).info)
+                d = dissect(1, self.frame(kind, 40_000 + r.randrange(9000), r.randbytes(60)))
+                wrong += d.proto not in ("TCP", "UDP")
+        self.assertLess(wrong, 5)  # Any port: random contents are almost never taken for something.
+
+    def test_below_tcp_and_udp(self):
+        def ip(proto, body):
+            return bytes.fromhex("020000000001 020000000020 0800 4500") + struct.pack(">H", 20 + len(body)) + bytes(5) + bytes([proto]) + bytes(2) + bytes(
+                (192, 168, 1, 20, 203, 0, 113, 1)) + body
+        inner = self.frame("udp", 53000, b"x")[14:]
+        for data, proto, info in ((ip(2, b"\x16" + bytes(7)), "IGMP", "Join"), (ip(89, b"\2\1" + bytes(22)), "OSPF", "Hello"), (ip(112, b"\x31\5\x64\1" + bytes(8)), "VRRP", "Router 5, priority 100"),
+                                  (bytes(12) + b"\0\x26\x42\x42\3" + bytes(43), "STP", "Bridge settings"), (ip(47, b"\0\0\x08\0" + inner), "UDP", "1 bytes"),
+                                  (ip(47, b"\x20\0\x08\0" + bytes(4) + inner), "UDP", "1 bytes"), (ip(4, inner), "UDP", "1 bytes"), (ip(47, b"\0\0\x88\x0b"), "GRE", "IP protocol 47")):
+            d = dissect(1, data)
+            self.assertEqual((d.proto, d.info), (proto, info))
+        deep = b""
+        for _ in range(200):
+            deep = ip(47, b"\0\0\x08\0" + deep)[14:]
+        self.assertTrue(dissect(1, bytes(12) + b"\x08\0" + deep).protos)  # Tunnels in tunnels end somewhere.
 
     def test_found_by_comparing_with_wireshark(self):
         inner = self.frame("udp", 53000, b"x")[14:]

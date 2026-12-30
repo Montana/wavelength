@@ -12,9 +12,12 @@ ERRORS = (IndexError, struct.error, ValueError, OSError, OverflowError)
 u16 = lambda b, i: (b[i] << 8) | b[i + 1]
 u32 = lambda b, i: struct.unpack_from(">I", b, i)[0]
 
-ETHERTYPES = {0x88CC: "LLDP", 0x888E: "EAPOL"}
+ETHERTYPES = {0x88CC: "LLDP", 0x888E: "EAPOL", 0x8809: "LACP", 0x0842: "WOL", 0x88F7: "PTP"}
+IGMP = {0x11: "Query", 0x12: "Join", 0x16: "Join", 0x17: "Leave", 0x22: "Report"}
+OSPF = {1: "Hello", 2: "Database", 3: "Link state request", 4: "Link state update", 5: "Link state acknowledgment"}
+PIM = {0: "Hello", 1: "Register", 2: "Register stop", 3: "Join or prune", 4: "Bootstrap", 5: "Assert"}
 IPPROTO = {1: "ICMP", 2: "IGMP", 6: "TCP", 17: "UDP", 47: "GRE", 50: "ESP", 51: "AH",
-           58: "ICMPv6", 89: "OSPF", 132: "SCTP"}
+           58: "ICMPv6", 88: "EIGRP", 89: "OSPF", 103: "PIM", 112: "VRRP", 132: "SCTP"}
 DNS_TYPES = {1: "A", 2: "NS", 5: "CNAME", 6: "SOA", 12: "PTR", 15: "MX", 16: "TXT", 28: "AAAA",
              33: "SRV", 47: "NSEC", 64: "SVCB", 65: "HTTPS", 255: "ANY"}
 RCODES = {0: "no error", 1: "format error", 2: "server failure", 3: "no such name",
@@ -131,6 +134,12 @@ def _ethernet(d):
     d.layer("Ethernet")
     if et < 1536:
         d.info = "802.3 frame, %d bytes" % et
+        if b[14:17] == b"\x42\x42\x03":
+            d.layer("STP")
+            d.info = {0: "Bridge settings", 2: "Bridge settings", 0x80: "Topology change"}.get(b[20], "Type %d" % b[20])
+        elif b[14:22] == b"\xaa\xaa\x03\0\0\x0c\x20\0":
+            d.layer("CDP")
+            d.info = "A network switch describes itself"
     else:
         _ethertype(d, et, 14)
 
@@ -240,6 +249,13 @@ def _transport(d, proto, i, depth):
         d.info = "IP protocol %d" % proto
         if proto in IPPROTO:
             d.layer(IPPROTO[proto])
+        b = d.b
+        if proto == 4 and depth < 2:
+            _ip(d, i)
+        elif proto == 47 and not u16(b, i) & 0x4007 and u16(b, i + 2) in (0x0800, 0x86DD):  # A tunnel. Show what is inside.
+            _ip(d, i + 4 + 4 * sum(b[i] >> k & 1 for k in (7, 5, 4)))
+        elif proto in (2, 89, 103, 112) and i < d.end:
+            d.info = {2: IGMP.get(b[i]), 89: OSPF.get(b[i + 1]), 103: PIM.get(b[i] & 15), 112: "Router %d, priority %d" % (b[i + 1], b[i + 2])}[proto] or d.info
 
 
 def _tcp(d, i):
@@ -273,7 +289,7 @@ def _app(d, fn):
     """Application decoders guess from ports and content, so a failure is not an error."""
     try:
         fn(d, d.pay)
-    except ERRORS:
+    except Exception:  # Whatever a packet does, the capture must go on.
         pass
 
 
@@ -289,6 +305,9 @@ def _tcp_app(d, i):
         d.info = text
     elif head.startswith(HTTP_STARTS):
         _http(d, i, "HTTP")
+    elif b[i:i + 16] == b"PRI * HTTP/2.0\r\n":
+        d.layer("HTTP")
+        d.info = "HTTP/2 without encryption"
     elif head.startswith(b"SSH-"):
         d.layer("SSH")
         d.info = printable(b[i:d.end].split(b"\n")[0].strip())
@@ -323,7 +342,7 @@ def _udp_app(d, i):
         d.layer("STUN")
         d.info = {0x001: "Binding request", 0x101: "Binding response"}.get(
             u16(b, i), "Message 0x%04x" % u16(b, i))
-    elif 443 in ports and b[i] & 0x40 or b[i] & 0x80 and d.end - i > 20 and b[i + 5] <= 20 and u32(b, i + 1) in QUIC_VERSIONS:
+    elif 443 in ports and b[i] & 0x40 or b[i] & 0x80 and d.end - i > 20 and b[i + 5] <= 20 and u32(b, i + 1) in QUIC_VERSIONS and any(b[i + 5:i + 7]):
         d.layer("QUIC")
         kind = ("Initial", "0-RTT", "Handshake", "Retry")[(b[i] >> 4) & 3] if b[i] & 0x80 else "Protected data"
         d.info = "%s, %d bytes" % (kind, d.end - i)

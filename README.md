@@ -100,6 +100,12 @@ decide what gets stored in the first place.
 If you turn on Log to disk, every capture is saved as ordinary pcap files, and the oldest are deleted when they take up too
 much space. Capture > Log files searches through all of them at once.
 
+## Protocols
+
+Wavelength recognizes about 90 protocols: the web, mail and calls, but also file sharing, printing, screen sharing, databases,
+message queues, smart home devices and what routers say to each other. For databases, chat and sign-ins, the packet list only
+shows the kind of command, not what it contains. The contents are still in the packet itself.
+
 ## Sending packets
 
 To test how a device responds, right-click a packet and choose Send again, or start from an example with Capture > Send a

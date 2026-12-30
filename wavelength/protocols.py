@@ -187,13 +187,330 @@ def dhcp6(b, i, end):
     return "DHCPv6 " + DHCP6[b[i]] if b[i] in DHCP6 else None
 
 
+# ---- databases and messages between programs. Only the kind of command is shown, never what it holds. ----
+WORD = re.compile(rb"\s*([A-Za-z]{2,20})")
+POSTGRES = {b"Q": "Query", b"P": "Prepare", b"B": "Bind", b"E": "Execute or error", b"D": "Row or describe", b"C": "Done or close", b"S": "Setting or sync",
+            b"X": "Sign out", b"p": "Password (hidden)", b"R": "Sign-in", b"T": "Columns", b"Z": "Ready", b"K": "Session key", b"1": "Prepared", b"2": "Bound",
+            b"N": "Notice", b"H": "Flush or copy", b"n": "No data", b"t": "Parameters", b"d": "Copied data", b"c": "Copy done"}
+MYSQL = {1: "Sign out", 2: "Choose database", 3: "Query", 4: "List fields", 14: "Ping", 17: "Change user", 22: "Prepare", 23: "Execute", 25: "Close statement"}
+MONGO = {1: "Reply", 2001: "Update", 2002: "Insert", 2004: "Query", 2005: "Get more", 2006: "Delete", 2012: "Compressed message", 2013: "Message"}
+TDS = {1: "Query", 3: "Procedure call", 4: "Reply", 6: "Cancel", 7: "Bulk data", 14: "Transaction", 16: "Sign in", 18: "Before sign-in"}
+MEMCACHED = re.compile(rb"(gets?|gats?|set|add|replace|append|prepend|cas|delete|incr|decr|touch|stats|version|flush_all|quit|VALUE|END|STORED|NOT_STORED|"
+                       rb"EXISTS|NOT_FOUND|DELETED|TOUCHED|OK|ERROR|VERSION|STAT)(?=[ \r])")
+AMQP = {(10, 10): "Start", (10, 11): "Sign in", (10, 30): "Tune", (10, 31): "Tuned", (10, 40): "Open", (10, 41): "Opened", (10, 50): "Close", (20, 10): "Open channel",
+        (40, 10): "Declare exchange", (50, 10): "Declare queue", (50, 20): "Bind queue", (60, 20): "Consume", (60, 40): "Publish", (60, 60): "Deliver",
+        (60, 70): "Get", (60, 80): "Acknowledge"}
+KAFKA = {0: "Produce", 1: "Fetch", 2: "List offsets", 3: "Metadata", 8: "Commit offsets", 9: "Fetch offsets", 10: "Find coordinator", 11: "Join group",
+         12: "Heartbeat", 13: "Leave group", 14: "Sync group", 17: "Sign-in method", 18: "Versions", 19: "Create topics", 20: "Delete topics", 36: "Sign in"}
+NATS = re.compile(rb"(INFO|CONNECT|PUB|HPUB|SUB|UNSUB|MSG|HMSG|PING|PONG|\+OK|-ERR)(?=[ \r])", re.I)
+IRC = re.compile(rb"(?::\S+ )?([A-Za-z]{3,12}|\d{3})(?=[ \r\n])")
+
+
+def word(b, i, end):
+    m = WORD.match(b, i, end)
+    return ": " + m[1].decode().upper() if m else ""
+
+
+def postgres(b, i, end):
+    n = end - i
+    if n == 1:
+        return {83: "TLS accepted", 78: "TLS refused"}.get(b[i])
+    if n >= 8 and struct.unpack_from(">I", b, i)[0] == n:
+        code = struct.unpack_from(">I", b, i + 4)[0]
+        if code >> 16 == 3:
+            return "Connect"
+        return {80877103: "Ask for TLS", 80877102: "Cancel", 80877104: "Ask for encryption"}.get(code)
+    name = POSTGRES.get(bytes(b[i:i + 1]))
+    if not name or not 4 <= struct.unpack_from(">I", b, i + 1)[0] < 1 << 28:
+        return None
+    if name == "Query":
+        return name + word(b, i + 5, end)
+    if name == "Prepare":
+        return name + word(b, b.index(b"\0", i + 5, end) + 1, end)
+    return name
+
+
+def mysql(b, i, end):
+    size, number = b[i] | b[i + 1] << 8 | b[i + 2] << 16, b[i + 3]
+    if not size or size + 4 > end - i and size < 1000:
+        return None
+    if number:
+        return "Reply or sign-in, %d bytes" % (end - i)
+    if b[i + 4] == 10 and b[i + 5:i + 6].isdigit():
+        return "Server version " + line(b[i + 5:end].split(b"\0")[0], 0, 60)
+    name = MYSQL.get(b[i + 4])
+    return name and name + (word(b, i + 5, end) if b[i + 4] in (3, 22) else "")
+
+
+def redis(b, i, end):
+    m = re.compile(rb"\*\d+\r\n\$\d+\r\n([A-Za-z.]{2,24})\r\n").match(b, i, end)
+    if m:
+        return "Command " + m[1].decode().upper()
+    if not re.compile(rb"[*:$%~,_#(>]-?[\w.]*\r\n|[+-][^\r\n]*\r\n").match(b, i, end):
+        return None
+    return "Error reply" if b[i] == 45 else "Reply"
+
+
+def mongo(b, i, end):
+    size, _, answers, code = struct.unpack_from("<iiii", b, i)
+    if size < 16 or code not in MONGO:
+        return None
+    if code == 2013 and not answers and b[i + 20] == 0:
+        return "Command " + line(b[i + 26:i + 60].split(b"\0")[0], 0, 34)
+    return "Reply" if answers else MONGO[code]
+
+
+def tds(b, i, end):
+    return TDS.get(b[i]) if b[i + 1] < 32 and 8 <= u16(b, i + 2) and end - i >= 8 else None
+
+
+def memcached(b, i, end):
+    if b[i] in (0x80, 0x81) and end - i >= 24:
+        return "Request" if b[i] == 0x80 else "Reply"
+    m = MEMCACHED.match(b, i, end)
+    return m and m[1].decode()
+
+
+def amqp(b, i, end):
+    if b[i:i + 4] == b"AMQP":
+        return "Version %d.%d.%d" % (b[i + 5], b[i + 6], b[i + 7])
+    size = struct.unpack_from(">I", b, i + 3)[0]
+    if b[i] not in (1, 2, 3, 8) or size > 1 << 24:
+        return None
+    if b[i] == 1:
+        ids = u16(b, i + 7), u16(b, i + 9)
+        return AMQP.get(ids, "Method %d.%d" % ids) if ids[0] in (10, 20, 30, 40, 50, 60, 85, 90) else None
+    return {2: "Header", 3: "Contents", 8: "Heartbeat"}[b[i]]
+
+
+def kafka(b, i, end):
+    size, key, version = struct.unpack_from(">iHH", b, i)
+    if size != end - i - 4 or size < 8:
+        return None
+    return KAFKA[key] + " request" if key in KAFKA and version < 20 and u16(b, i + 12) < 256 else "Reply"
+
+
+def verb(pattern):
+    def f(b, i, end):
+        m = pattern.match(b, i, end)
+        return m and m[1].decode().upper()
+    return f
+
+
+# ---- sharing, printing, screens and signing in ----
+AFP = {1: "Close session", 2: "Command", 3: "Get status", 4: "Open session", 5: "Still there", 6: "Write", 8: "Notice"}
+RPC = {100000: "Port list", 100003: "NFS", 100005: "Mount", 100021: "Lock", 100024: "Status", 100227: "Access list"}
+NFS3 = ("Null", "Get attributes", "Set attributes", "Look up", "Access", "Read link", "Read", "Write", "Create", "Make folder", "Make link", "Make device",
+        "Remove", "Remove folder", "Rename", "Link", "List folder", "List folder", "File system state", "File system details", "Path details", "Commit")
+ISCSI = {0: "Ping", 1: "Command", 2: "Task", 3: "Sign in", 4: "Text", 5: "Data out", 6: "Sign out", 0x20: "Ping reply", 0x21: "Reply", 0x23: "Sign-in reply",
+         0x24: "Text reply", 0x25: "Data in", 0x26: "Sign-out reply", 0x31: "Ready", 0x32: "Notice", 0x3F: "Reject"}
+KERBEROS = {0x6A: "Sign-in request", 0x6B: "Sign-in reply", 0x6C: "Ticket request", 0x6D: "Ticket reply", 0x6E: "Service request", 0x6F: "Service reply", 0x7E: "Error"}
+LPD = {1: "Print waiting jobs", 2: "Receive a job", 3: "Short list", 4: "Long list", 5: "Remove jobs"}
+
+
+def afp(b, i, end):
+    return AFP[b[i + 1]] + (" reply" if b[i] else "") if b[i] < 2 and b[i + 1] in AFP and end - i >= 16 else None
+
+
+def rpc(tcp):
+    def f(b, i, end):
+        i += 4 * tcp
+        kind = struct.unpack_from(">I", b, i + 4)[0]
+        if kind == 1 and struct.unpack_from(">I", b, i + 8)[0] < 2:
+            return "Reply"
+        two, program, version, call = struct.unpack_from(">4I", b, i + 8)
+        if kind or two != 2:
+            return None
+        name = "%s version %d" % (RPC.get(program, "Program %d" % program), version)
+        return name + ", " + (NFS3[call] if program == 100003 and version == 3 and call < len(NFS3) else "call %d" % call)
+    return f
+
+
+def iscsi(b, i, end):
+    return ISCSI.get(b[i] & 0x3F) if end - i >= 48 else None
+
+
+def vnc(b, i, end):
+    return line(b, i, end) if b[i:i + 4] == b"RFB " else "Screen sharing, %d bytes" % (end - i)
+
+
+def kerberos(b, i, end):
+    if end - i > 5 and struct.unpack_from(">I", b, i)[0] == end - i - 4:  # Over TCP, the length comes first.
+        i += 4
+    return KERBEROS.get(b[i]) if b[i + 1] >= 0x40 else None
+
+
+def lpd(b, i, end):
+    return LPD.get(b[i]) if b[end - 1] == 10 else None
+
+
+def printing(b, i, end):
+    return "Print data, %d bytes" % (end - i)
+
+
+def rsync(b, i, end):
+    return line(b, i, end) if b[i:i + 8] == b"@RSYNCD:" else None
+
+
+def git(b, i, end):
+    m = re.compile(rb"[0-9a-f]{4}(git-[a-z-]+ [^\0]*)\0").match(b, i, end)
+    return m and line(m[1], 0, 200)
+
+
+def socks(b, i, end):
+    n = end - i
+    if b[i] == 5:
+        if n == 2 or n == 2 + b[i + 1]:
+            return "Version 5, sign-in method"
+        return {1: "Version 5, connect", 2: "Version 5, listen", 3: "Version 5, UDP"}.get(b[i + 1]) if n >= 10 and b[i + 2] == 0 else None
+    return "Version 4, connect" if b[i] == 4 and b[i + 1] == 1 and n >= 9 and b[end - 1] == 0 else None
+
+
+def xmpp(b, i, end):
+    m = re.compile(rb"\s*(?:<\?xml[^>]*>\s*)?</?(?:\w+:)?(stream|message|presence|iq|starttls|proceed|auth|success|failure|features|r|a)\b").match(b, i, end)
+    return m and {"r": "Ask for receipt", "a": "Receipt", "iq": "Question or answer"}.get(m[1].decode(), m[1].decode().capitalize())
+
+
+# ---- the network itself, the home and industry ----
+COAP = {0: "Empty", 1: "GET", 2: "POST", 3: "PUT", 4: "DELETE", 5: "FETCH", 6: "PATCH"}
+BGP = {1: "Open", 2: "Update", 3: "Error", 4: "Keepalive", 5: "Refresh"}
+MODBUS = {1: "Read coils", 2: "Read inputs", 3: "Read holding registers", 4: "Read input registers", 5: "Write coil", 6: "Write register", 15: "Write coils",
+          16: "Write registers", 23: "Read and write registers", 43: "Read identification"}
+DTLS = {20: "Change cipher spec", 21: "Alert", 22: "Handshake", 23: "Application data"}
+DTLS_STEPS = {1: "Client hello", 2: "Server hello", 3: "Verify request", 11: "Certificate", 12: "Server key exchange", 13: "Certificate request",
+              14: "Server hello done", 15: "Certificate verify", 16: "Client key exchange"}
+
+
+PTP = {0: "Sync", 1: "Delay request", 2: "Path delay request", 3: "Path delay reply", 8: "Follow-up", 9: "Delay reply", 10: "Path delay follow-up",
+       11: "Announce", 12: "Signal", 13: "Management"}
+DCERPC = {0: "Request", 2: "Reply", 3: "Error", 11: "Connect", 12: "Connected", 13: "Refused", 14: "Change", 15: "Changed", 16: "Sign in", 18: "Cancel"}
+ORACLE = {1: "Connect", 2: "Accept", 3: "Acknowledge", 4: "Refuse", 5: "Redirect", 6: "Data", 9: "Cancel", 11: "Send again", 12: "Marker"}
+CASSANDRA = {0: "Error", 1: "Start", 2: "Ready", 3: "Sign in", 5: "Options", 6: "Supported options", 7: "Query", 8: "Result", 9: "Prepare", 10: "Execute",
+             11: "Register", 12: "Event", 13: "Batch", 14: "Sign-in question", 15: "Sign-in answer", 16: "Signed in"}
+
+
+def nat_pmp(b, i, end):
+    n, op = end - i, b[i + 1]
+    if b[i] == 0 and n <= 16 and op & 127 < 3:
+        name = ("public address", "UDP port", "TCP port")[op & 127]
+        return ("Reply about " if op & 128 else "Ask for ") + name
+    if b[i] == 2 and n >= 24 and op & 127 < 3:
+        return ("Notice", "Open a port", "Open a port to one address")[op & 127] + (" reply" if op & 128 else "")
+    return None
+
+
+def wsd(b, i, end):
+    m = re.compile(rb"discovery/(ProbeMatches|Probe|ResolveMatches|Resolve|Hello|Bye)\b").search(b, i, end)
+    return m and m[1].decode()
+
+
+def coap(b, i, end):
+    code = b[i + 1]
+    if b[i] >> 6 != 1 or b[i] & 15 > 8 or end - i < 4 or code >> 5 not in (0, 2, 4, 5):
+        return None
+    return COAP.get(code) if code < 32 else "Reply %d.%02d" % (code >> 5, code & 31)
+
+
+def dtls(b, i, end):
+    if b[i] not in DTLS or b[i + 1] != 0xFE or b[i + 2] not in (0xFF, 0xFD) or u16(b, i + 11) > end - i - 13:
+        return None
+    return DTLS_STEPS.get(b[i + 13], DTLS[22]) if b[i] == 22 and not u16(b, i + 3) else DTLS[b[i]]
+
+
+def torrent(b, i, end):
+    if b[i:i + 20] == b"\x13BitTorrent protocol":
+        return "Handshake"
+    m = re.compile(rb"d1:[aer].*1:y1:([qre])", re.S).match(b, i, end)
+    return m and "Search for peers, " + {b"q": "question", b"r": "answer", b"e": "error"}[m[1]]
+
+
+def l2tp(b, i, end):
+    if b[i + 1] & 15 not in (2, 3):
+        return None
+    return "Control" if b[i] & 128 else "Tunnel data"
+
+
+def pptp(b, i, end):
+    return "Control message %d" % u16(b, i + 8) if b[i + 4:i + 8] == b"\x1a\x2b\x3c\x4d" else None
+
+
+def vxlan(b, i, end):
+    return "Network %d" % (b[i + 4] << 16 | b[i + 5] << 8 | b[i + 6]) if b[i] & 8 and end - i > 22 else None
+
+
+def bgp(b, i, end):
+    return BGP.get(b[i + 18]) if b[i:i + 16] == b"\xff" * 16 else None
+
+
+def rip(b, i, end):
+    return {1: "Request", 2: "Routes"}.get(b[i]) if b[i + 1] in (1, 2) and not u16(b, i + 2) and (end - i) % 20 == 4 else None
+
+
+def modbus(b, i, end):
+    if u16(b, i + 2) or u16(b, i + 4) != end - i - 6:
+        return None
+    name = MODBUS.get(b[i + 7] & 127)
+    return name and name + (", error" if b[i + 7] & 128 else "")
+
+
+def bacnet(b, i, end):
+    return {0: "Result", 4: "Forwarded", 10: "Message", 11: "Broadcast"}.get(b[i + 1], "Function %d" % b[i + 1]) if b[i] == 0x81 and u16(b, i + 2) == end - i else None
+
+
+def netflow(b, i, end):
+    return "Version %d, %d records" % (u16(b, i), u16(b, i + 2)) if u16(b, i) in (5, 7, 9) else "IPFIX" if u16(b, i) == 10 and u16(b, i + 2) == end - i else None
+
+
+def sflow(b, i, end):
+    return "Version 5" if b[i:i + 4] == b"\0\0\0\5" else None
+
+
+def ptp(b, i, end):
+    return PTP.get(b[i] & 15) if b[i + 1] & 15 in (1, 2) and end - i >= 34 else None
+
+
+def hsrp(b, i, end):
+    return {0: "Hello", 1: "Take over", 2: "Resign"}.get(b[i + 1]) if b[i] == 0 and end - i >= 20 else "Version 2" if b[i] == 1 and b[i + 1] == 40 else None
+
+
+def dcerpc(b, i, end):
+    """Windows remote calls."""
+    little = b[i + 4] >> 4 == 1
+    size = b[i + 8] | b[i + 9] << 8 if little else u16(b, i + 8)
+    if b[i + 1] > 1 or b[i + 4] & 15 > 1 or b[i + 5] > 3 or b[i + 6] or b[i + 7] or not 16 <= size or end - i < min(size, 500):
+        return None
+    return DCERPC.get(b[i + 2])
+
+
+def oracle(b, i, end):
+    return ORACLE.get(b[i + 4]) if end - i >= 8 and not b[i + 5] & 0xC0 and (u16(b, i) == end - i or not u16(b, i)) else None
+
+
+def cassandra(b, i, end):
+    return CASSANDRA.get(b[i + 4]) if 3 <= b[i] & 127 <= 5 and end - i >= 9 and struct.unpack_from(">I", b, i + 5)[0] < 1 << 28 else None
+
+
+def wake(b, i, end):
+    return "Wake %s" % b[i + 6:i + 12].hex(":") if end - i >= 102 and b[i:i + 6] == b"\xff" * 6 and b[i + 6:i + 12] * 2 == b[i + 12:i + 24] else None
+
+
 TCP = {25: ("SMTP", smtp), 587: ("SMTP", smtp), 2525: ("SMTP", smtp), 110: ("POP3", matching(POP, "Mail")),
        143: ("IMAP", matching(IMAP, "Mail")), 21: ("FTP", matching(FTP, "Data")), 23: ("Telnet", telnet), 445: ("SMB", smb), 139: ("SMB", smb),
-       554: ("RTSP", rtsp), 8554: ("RTSP", rtsp), 1883: ("MQTT", mqtt), 3389: ("RDP", rdp), 389: ("LDAP", ldap), 1194: ("OpenVPN", openvpn_tcp), 161: ("SNMP", snmp)}
+       554: ("RTSP", rtsp), 8554: ("RTSP", rtsp), 1883: ("MQTT", mqtt), 3389: ("RDP", rdp), 389: ("LDAP", ldap), 1194: ("OpenVPN", openvpn_tcp), 161: ("SNMP", snmp),
+       5432: ("PostgreSQL", postgres), 3306: ("MySQL", mysql), 6379: ("Redis", redis), 27017: ("MongoDB", mongo), 1433: ("TDS", tds), 11211: ("Memcached", memcached),
+       5672: ("AMQP", amqp), 9092: ("Kafka", kafka), 4222: ("NATS", verb(NATS)), 6667: ("IRC", verb(IRC)), 5222: ("XMPP", xmpp), 5269: ("XMPP", xmpp),
+       548: ("AFP", afp), 2049: ("NFS", rpc(True)), 111: ("RPC", rpc(True)), 3260: ("iSCSI", iscsi), 5900: ("VNC", vnc), 88: ("Kerberos", kerberos),
+       515: ("LPD", lpd), 9100: ("JetDirect", printing), 873: ("rsync", rsync), 9418: ("Git", git), 1080: ("SOCKS", socks), 1723: ("PPTP", pptp),
+       179: ("BGP", bgp), 502: ("Modbus", modbus), 1521: ("Oracle", oracle), 9042: ("Cassandra", cassandra)}
 UDP = {161: ("SNMP", snmp), 162: ("SNMP", snmp), 1194: ("OpenVPN", openvpn), 500: ("IKE", ike), 4500: ("IKE", ike), 69: ("TFTP", tftp),
        514: ("Syslog", syslog), 1812: ("RADIUS", radius), 1813: ("RADIUS", radius), 1645: ("RADIUS", radius), 1646: ("RADIUS", radius), 3799: ("RADIUS", radius),
-       137: ("NetBIOS", netbios), 138: ("NetBIOS", netbios_data), 546: ("DHCP", dhcp6), 547: ("DHCP", dhcp6), 51820: ("WireGuard", wireguard)}
-NAMES = {name.lower() for table in (TCP, UDP) for name, _ in table.values()}
+       137: ("NetBIOS", netbios), 138: ("NetBIOS", netbios_data), 546: ("DHCP", dhcp6), 547: ("DHCP", dhcp6), 51820: ("WireGuard", wireguard),
+       88: ("Kerberos", kerberos), 2049: ("NFS", rpc(False)), 111: ("RPC", rpc(False)), 5350: ("NATPMP", nat_pmp), 5351: ("NATPMP", nat_pmp), 3702: ("WSD", wsd),
+       5683: ("CoAP", coap), 1701: ("L2TP", l2tp), 4789: ("VXLAN", vxlan), 520: ("RIP", rip), 47808: ("BACnet", bacnet), 2055: ("NetFlow", netflow),
+       4739: ("NetFlow", netflow), 9995: ("NetFlow", netflow), 6343: ("sFlow", sflow), 7: ("WOL", wake), 9: ("WOL", wake), 1985: ("HSRP", hsrp), 319: ("PTP", ptp), 320: ("PTP", ptp), 11211: ("Memcached", memcached)}
+# Recognized by their contents, on any port, or below TCP and UDP.
+OTHERS = {"DCERPC", "DTLS", "BitTorrent", "STP", "CDP", "LACP", "PTP", "VRRP", "PIM", "EIGRP"}
+NAMES = {name.lower() for table in (TCP, UDP) for name, _ in table.values()} | {name.lower() for name in OTHERS}
 TEXT = {"SMTP", "POP3", "IMAP", "FTP", "RTSP", "Syslog", "HTTP"}
 
 
@@ -209,4 +526,19 @@ def find(table, sport, dport, b, i, end):
         text = wireguard(b, i, end)
         if text:
             return "WireGuard", text
+    first = b[i]
+    if first == 82 and table is TCP and vnc(b, i, end)[:4] == "RFB ":
+        return "VNC", line(b, i, end)
+    if first == 0x13 and table is TCP or first == 0x64 and table is UDP:
+        text = torrent(b, i, end)
+        if text:
+            return "BitTorrent", text
+    if first == 5 and table is TCP and not hit and end - i >= 16:
+        text = dcerpc(b, i, end)
+        if text:
+            return "DCERPC", text
+    if 20 <= first <= 23 and table is UDP:  # Video calls in the browser use it.
+        text = dtls(b, i, end)
+        if text:
+            return "DTLS", text
     return None
