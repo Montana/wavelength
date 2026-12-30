@@ -11,7 +11,7 @@ os.environ["TZ"] = "UTC"  # Local times would hint at where the pictures were ma
 time.tzset()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 OUT = os.path.join(ROOT, "docs")
 
 
@@ -53,6 +53,26 @@ def main():
             if tab == 4:
                 w.calls.setCurrentItem(w.calls.topLevelItem(0))
             shot(w, name)
+        # An invented QUIC session, opened with its own saved keys.
+        import test_quic
+        from wavelength import capfile
+        path, w.keys.path = os.path.join(folder, "quic.pcap"), os.path.join(folder, "k")
+        with open(path, "wb") as f:
+            out = capfile.Writer(f, 1)
+            for p in test_quic.capture(test_quic.load("aes256")[0]).packets:
+                out.write(p.ts, p.link, p.data, p.length)
+        with open(w.keys.path, "w") as f:
+            f.write(test_quic.SESSIONS["aes256"]["keys"])
+        w.open_file(path)
+        spin(20, lambda: not w.loading)
+        show, gui.StreamWindow.show = gui.StreamWindow.show, lambda d: None
+        d = w.follow(w.engine.packets[0].conn.id)
+        gui.StreamWindow.show = show
+        d.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        d.resize(1000, 620)
+        d.show()
+        shot(d, "quic")
+        d.close()
         w.unsaved = False
         w.close()
         w.shutdown()

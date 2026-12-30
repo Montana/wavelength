@@ -1,5 +1,5 @@
 """Reads HTTP/3 messages (RFC 9114) and their compressed headers (RFC 9204)."""
-from .http2 import Hpack, unhuffman
+from .http2 import Hpack, first_values, unhuffman
 
 MAX_TABLE = 20_000  # Entries.
 MAX_FRAME = 1_000_000
@@ -317,6 +317,6 @@ class Http3:
                 return
             del s.buffer[:i + n]
             if number not in mine and not dict(fields).get(":status", "").startswith("1"):  # Later headers are trailers.
-                mine[number] = [dict(reversed(fields)), bytearray(), False]
+                mine[number] = [first_values(fields), bytearray(), False]
         if s.last and number in mine:
             mine[number][2] = True

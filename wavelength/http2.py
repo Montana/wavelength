@@ -87,6 +87,14 @@ class Hpack:
             self.size -= len(name) + len(value) + 32
 
 
+def first_values(fields):
+    """{name: value} in the order they were sent. If a name is repeated, the first value counts."""
+    out = {}
+    for name, value in fields:
+        out.setdefault(name, value)
+    return out
+
+
 def messages(raw, client):
     """{stream: [headers, body, complete]} for one direction."""
     out, i, packed, block, on = {}, len(PREFACE) if client and raw.startswith(PREFACE) else 0, Hpack(), None, 0
@@ -111,7 +119,7 @@ def messages(raw, client):
                     fields = packed.decode(block)
                     status = dict(fields).get(":status", "")
                     if on and not status.startswith("1") and on not in out:  # Later headers are trailers.
-                        out[on] = [dict(reversed(fields)), bytearray(), False]
+                        out[on] = [first_values(fields), bytearray(), False]
                     if ends and on in out:
                         out[on][2] = True
                     block = None

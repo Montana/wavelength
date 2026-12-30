@@ -385,7 +385,7 @@ class StreamWindow(QDialog):
         got = sum(len(b) for w, b, _ in chunks if w == "in")
         notes = ["Sent %s, received %s." % (human(sent), human(got))]
         if tls is not None:
-            notes.append("Decrypted with your key file. " + tls)
+            notes.append("%s, decrypted with your key file. %s" % (conn["app"], tls))
         elif conn["app"] in ("TLS", "QUIC", "SSH"):
             notes.append("This connection is encrypted with %s, so its contents can't be read." % conn["app"])
         if cut or sent + got > self.LIMIT:

@@ -20,6 +20,19 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 
+PAGE = b"""<!doctype html>
+<html lang="en">
+<head>
+  <title>Harbor weather</title>
+</head>
+<body>
+  <h1>Harbor weather</h1>
+  <p>Today: sunny, 21 degrees, light wind from the west.</p>
+  <p>Tomorrow: cloudy, 18 degrees, rain in the evening.</p>
+  <p>High tide: 14:20. Low tide: 20:35.</p>
+</body>
+</html>
+"""
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "data", "quic.json.gz")
 
 
@@ -70,7 +83,7 @@ def session(suite, version, update=False, seed=1):
         if body:
             http["out"].send_data(i, body, True)
         turn()
-        page = gzip.compress(b"<p>line %d</p>\n" % n * 400, mtime=0) if n == 3 else (b"<p>line %d</p>\n" % n) * (3000 if n == 4 else 30)
+        page = gzip.compress(b"<p>line %d</p>\n" % n * 400, mtime=0) if n == 3 else PAGE if n == 0 else (b"<p>line %d</p>\n" % n) * (3000 if n == 4 else 30)
         http["in"].send_headers(i, [(b":status", b"200"), (b"content-type", b"text/html"), (b"server", b"sample"), (b"x-id", b"%d" % (n // 2))] +
                                 ([(b"content-encoding", b"gzip")] if n == 3 else []))
         http["in"].send_data(i, page, True)

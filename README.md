@@ -84,8 +84,14 @@ plain HTTP.
 
 HTTPS stays private, with one exception: Chrome and Firefox can save the keys of their own connections to a file, and
 Wavelength can use that file to show you your own traffic. This includes HTTP/3, which runs over QUIC and which many large
-sites use. Capture > HTTPS keys explains how. Treat the key file like a
-password, because anyone who has it along with a capture can read everything in it.
+sites use. Capture > HTTPS keys explains how.
+
+![A QUIC connection in Follow stream, decrypted with saved keys](docs/quic.png)
+
+This is a QUIC connection opened with its saved keys. The request is in purple and the answer in blue, headers first and
+then the page itself. Without the keys you would still see the name of the website, but nothing that was sent.
+
+Treat the key file like a password, because anyone who has it along with a capture can read everything in it.
 
 ## What it can't do
 

@@ -17,7 +17,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
 import make_sample as ms  # noqa: E402
-from wavelength import engine, http3, programs, quic, tls, web  # noqa: E402
+from wavelength import engine, http2, http3, programs, quic, tls, web  # noqa: E402
 
 FAR = "203.0.113.1"
 with gzip.open(os.path.join(ROOT, "tests", "data", "quic.json.gz")) as f:
@@ -153,7 +153,8 @@ class Quic(unittest.TestCase):
         self.assertEqual(next(x for x in got if x.path == "/page/3").data, b"<p>line 3</p>\n" * 400)
         text, problem, cut = web.quic_text(e.packets, keys)
         self.assertEqual((problem, cut, len(text), text[0][0], text[1][0]), ("", False, 12, "out", "in"))
-        self.assertIn(b":path: /page/0\n", text[0][1])
+        self.assertTrue(text[0][1].startswith(b":method: GET\n:scheme: https\n:authority: www.example.com\n:path: /page/0\n"), text[0][1])
+        self.assertEqual(http2.first_values([("a", "1"), ("b", "2"), ("a", "3")]), {"a": "1", "b": "2"})
         self.assertIn(b"<p>line 3</p>", b"".join(x[1] for x in text))
 
 
