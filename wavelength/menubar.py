@@ -8,6 +8,7 @@ from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
+from . import macos
 from .summary import human
 
 
@@ -43,28 +44,18 @@ class Awake:
     def __init__(self):
         self.token = None
 
-    @staticmethod
-    def _send(target, name, *args, kinds=()):
-        objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
-        objc.sel_registerName.restype, objc.sel_registerName.argtypes = ctypes.c_void_p, [ctypes.c_char_p]
-        objc.objc_getClass.restype, objc.objc_getClass.argtypes = ctypes.c_void_p, [ctypes.c_char_p]
-        if isinstance(target, bytes):
-            target = objc.objc_getClass(target)
-        call = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, *kinds)(("objc_msgSend", objc))
-        return call(target, objc.sel_registerName(name), *args)
-
     def set(self, on):
         if on == bool(self.token) or sys.platform != "darwin":
             return
-        ctypes.CDLL("/System/Library/Frameworks/Foundation.framework/Foundation")
-        info = self._send(b"NSProcessInfo", b"processInfo")
+        macos.load("Foundation")
+        info = macos.send(b"NSProcessInfo", b"processInfo")
         if on:
-            why = self._send(b"NSString", b"stringWithUTF8String:", b"Capturing packets", kinds=(ctypes.c_char_p,))
-            token = self._send(info, b"beginActivityWithOptions:reason:", self.ALLOW_SLEEP, why, kinds=(ctypes.c_uint64, ctypes.c_void_p))
-            self.token = token and self._send(token, b"retain")
+            why = macos.send(b"NSString", b"stringWithUTF8String:", b"Capturing packets", kinds=(ctypes.c_char_p,))
+            token = macos.send(info, b"beginActivityWithOptions:reason:", self.ALLOW_SLEEP, why, kinds=(ctypes.c_uint64, ctypes.c_void_p))
+            self.token = token and macos.send(token, b"retain")
         else:
-            self._send(info, b"endActivity:", self.token, kinds=(ctypes.c_void_p,))
-            self._send(self.token, b"release")
+            macos.send(info, b"endActivity:", self.token, kinds=(ctypes.c_void_p,))
+            macos.send(self.token, b"release")
             self.token = None
 
 

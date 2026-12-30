@@ -29,6 +29,7 @@ from .panels import Calls, FindBar, StatTable
 from .rules import Rules
 from .rules_view import GateView, RulesView
 from .settings_view import KeysDialog, LogDialog, NamesDialog, RemoteDialog, ReportDialog
+from .slow_view import SlowWindow
 from .summary_view import SummaryView
 from .tools_view import LogsWindow, Player, WebWindow
 from .views import Connections, Details, PacketModel, StreamWindow
@@ -101,7 +102,7 @@ class MainWindow(QMainWindow):
             BOOK.problem and "Your address names could not be read. " + BOOK.problem,
             self.gate.problem and "Your capture rules could not be read, so everything is stored. " + self.gate.problem,
             self.watch.problem and "The list of known devices could not be read. " + self.watch.problem) if text]
-        self.unseen = 0
+        self.unseen, self.slow_window = 0, None
         self.capture = capture.Capture(self.engine)
         self.model, self.filter_fn = PacketModel(), None
         self.last_no, self.epoch, self.unsaved = 0, None, False
@@ -271,6 +272,7 @@ class MainWindow(QMainWindow):
         self.summary.use_filter.connect(self.show_only)
         self.summary.changed.connect(self.save_settings)
         self.summary.forget.connect(self.forget_history)
+        self.summary.ask_slow.connect(self.open_slow)
         for w, name in ((self.summary, "Summary"), (packets, "Packets"), (self.conns, "Connections"), (stats, "Statistics"), (self.rule_tabs, "Rules"),
                         (calls, "Calls")):
             self.tabs.addTab(w, name)
@@ -317,6 +319,7 @@ class MainWindow(QMainWindow):
         add(m, "Find in packets…", self.open_find, "Ctrl+Alt+F")
         add(m, "Find next", lambda: self.find_next(1), "Ctrl+G")
         add(m, "Find previous", lambda: self.find_next(-1), "Ctrl+Shift+G")
+        add(m, "Why is it slow?", self.open_slow)
         add(m, "Web contents…", self.open_web)
         add(m, "Address names…", self.edit_names)
         m.addSeparator()
@@ -491,6 +494,13 @@ class MainWindow(QMainWindow):
         self.logs_window.show()
         self.logs_window.raise_()
         return self.logs_window
+
+    def open_slow(self):
+        if not self.slow_window:
+            self.slow_window = SlowWindow(self, self.engine, lambda: self.capture.running and not self.capture._far)
+        self.slow_window.show()
+        self.slow_window.raise_()
+        self.slow_window.site.setFocus()
 
     def open_web(self):
         found = web.items(self.engine.snapshot(), self.load_keys())

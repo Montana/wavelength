@@ -25,7 +25,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           status=0
-          for part in heddle features tools protocols quic history gui; do
+          for part in heddle features tools protocols quic history slow gui; do
             echo "::group::$part"
             python -m unittest "tests.test_$part" || status=1
             echo "::endgroup::"

@@ -16,7 +16,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tests")]
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import make_sample as ms  # noqa: E402
-from wavelength import app as gui, capfile, capture, engine, history, menubar, rules_view, theme, tools_view  # noqa: E402
+from wavelength import app as gui, capfile, capture, engine, history, menubar, rules_view, slow, theme, tools_view  # noqa: E402
 
 faulthandler.dump_traceback_later(100, exit=True)  # A window waiting for a click would hang the tests.
 qt = QApplication.instance() or QApplication([])
@@ -592,6 +592,41 @@ class Window(unittest.TestCase):
         self.assertEqual((bool(token), a.token), (True, token))
         a.set(False)
         self.assertIsNone(a.token)
+
+    def test_why_is_it_slow(self):
+        w, C = self.w, slow.Check
+        w.summary.ask_slow.emit()
+        s = w.slow_window
+        self.assertTrue(s.isVisible())
+        s.site.setText("not a site")
+        s.start()
+        self.assertEqual((s.run, s.head.text()), (None, "Type a website, for example example.com."))
+        s.site.setText("a.example")
+        found = [C("wifi", slow.BAD, "Very weak, -85 dBm"), C("router", slow.SLOW, "Answers in 80 ms <b>", {"time": .08}), C("internet", slow.GOOD, "Fine"),
+                 C("dns", slow.SLOW, "Your DNS server answered in 200 ms", {"time": .2}), C("site", slow.GOOD, "Fine")]
+        with mock.patch.object(slow, "check", lambda target, e, speed, report, stop: [report(c) for c in found]):
+            s.start()
+            self.assertFalse(s.go.isEnabled())
+            spin(lambda: not s.run)
+        self.assertEqual((s.head.text(), s.go.text()), ("Your Wi-Fi signal is very weak.", "Check again"))
+        self.assertIn("Also: Looking up website names is slow.", s.more.text())
+        self.assertEqual((s.rows["router"][2].text(), s.rows["router"][2].textFormat()), ("Answers in 80 ms <b>", gui.Qt.TextFormat.PlainText))
+        self.assertIn("Start a capture first", s.rows["busy"][2].text())
+        self.assertFalse(s.rows["speed"][0].isVisible())
+        s.copy.click()
+        self.assertIn("Router: Slow. Answers in 80 ms <b>", qt.clipboard().text())
+        if os.environ.get("SHOTS"):
+            s.grab().save(os.path.join(os.environ["SHOTS"], "slow.png"))
+        with mock.patch.object(slow, "check", side_effect=OSError("broken")):
+            s.start()
+            spin(lambda: not s.run)
+        self.assertEqual((s.head.text(), s.todo.text()), ("The check did not finish.", "broken"))
+        with mock.patch.object(slow, "check", lambda *a: time.sleep(.2)):  # Closing the window in the middle.
+            s.start()
+            run = s.run
+            s.close()
+            self.assertEqual((run["stop"], s.run, s.timer.isActive()), (True, None, False))
+            spin(lambda: run["done"])
 
     def test_look_and_limit(self):
         w = self.w

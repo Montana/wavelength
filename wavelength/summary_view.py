@@ -105,6 +105,7 @@ class SummaryView(QWidget):
     use_filter = Signal(str)
     changed = Signal()
     forget = Signal()
+    ask_slow = Signal()
 
     def __init__(self, engine, store):
         super().__init__()
@@ -129,6 +130,10 @@ class SummaryView(QWidget):
         bar = QHBoxLayout()
         for w in (self.when, self.by):
             bar.addWidget(w)
+        why = QPushButton("Why is it slow?")
+        why.setToolTip("Checks your Wi-Fi, router, internet connection and a website")
+        why.clicked.connect(self.ask_slow)
+        bar.addWidget(why)
         bar.addStretch()
         for w in (self.keep, erase):
             bar.addWidget(w)

@@ -75,6 +75,19 @@ def main():
         w.summary._choose()
         w.tabs.setCurrentIndex(gui.SUMMARY)
         shot(w, "summary")
+        # An invented answer to "Why is it slow?".
+        from wavelength import slow
+        w.open_slow()
+        s = w.slow_window
+        s.host, s.checks = "example.com", [
+            slow.wifi_check(-81, -92, 26, "2.4 GHz"), slow.Check("router", slow.BAD, "Answers in 118 ms, at worst 640 ms. 10% of the pings got lost"),
+            slow.internet_check([.17], b"HTTP/1.1 200 OK\r\n\r\nSuccess"), slow.dns_check(["192.0.2.1"], [.13]),
+            slow.Check("site", slow.GOOD, "Connects in 190 ms, then takes 85 ms to answer"), slow.busy({}, {1: ("Mail", 90_000, 30_000)}, 3)]
+        s.site.setText("example.com")
+        s.fill()
+        s.adjustSize()
+        shot(s, "slow")
+        s.close()
         # An invented QUIC session, opened with its own saved keys.
         import test_quic
         from wavelength import capfile

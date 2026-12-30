@@ -49,10 +49,10 @@ def layer_color(name):
 
 def _set(c):
     """Fill in the module's colors from LIGHT or DARK."""
-    global RECEIVED, SENT, WAYS, LAYERS, SLICES, OTHER, TINTS, OTHER_TINT, BAR, LINK, MUTED
+    global RECEIVED, SENT, WAYS, LAYERS, SLICES, OTHER, TINTS, OTHER_TINT, BAR, LINK, MUTED, ERROR
     RECEIVED, SENT, OTHER, BAR = (QColor(c[k]) for k in ("received", "sent", "other", "bar"))
     WAYS = dict(zip(("in", "out", "pass"), map(QColor, c["ways"])))
-    LAYERS, SLICES, LINK, MUTED = [QColor(x) for x in c["layers"]], c["slices"], c["link"], c["muted"]
+    LAYERS, SLICES, LINK, MUTED, ERROR = [QColor(x) for x in c["layers"]], c["slices"], c["link"], c["muted"], c["error"]
 
     def tint(color):
         """Close to the background, so text on it stays readable."""

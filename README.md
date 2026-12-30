@@ -49,6 +49,12 @@ for each day of how much data each program exchanged with each website. Packets 
 stays on your Mac for 90 days, and it only covers the time that Wavelength was capturing. You can turn this off or delete it
 on the same tab.
 
+When something feels slow, click Why is it slow? and type the website. Wavelength checks your Wi-Fi signal, router, internet
+connection, DNS servers and the website itself, tells you which one causes the delay, and says what you can do about it.
+During a capture it also tells you when one of your own programs is using up the connection.
+
+![Why is it slow?, with a weak Wi-Fi signal as the answer](docs/slow.png)
+
 ## Capturing
 
 Pick a network at the top left and click Start capture. The first time, Wavelength asks for permission to use the capture
