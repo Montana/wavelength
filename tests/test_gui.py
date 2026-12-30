@@ -1,11 +1,13 @@
 """Drives the real window without a display. Set SHOTS=folder to save pictures of each view."""
 import errno
 import faulthandler
+import gc
 import os
 import socket
 import struct
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -665,6 +667,24 @@ class Window(unittest.TestCase):
         if os.environ.get("SHOTS"):
             d.grab().save(os.path.join(os.environ["SHOTS"], "send.png"))
         d.close()
+
+    def test_clean_up_stays_on_this_thread(self):
+        self.assertFalse(gc.isenabled())
+        where = []
+
+        class Loop:
+            def __init__(self):
+                self.me = self
+
+            def __del__(self):
+                where.append(threading.current_thread())
+        Loop()
+        t = threading.Thread(target=lambda: [[] for _ in range(100_000)])
+        t.start()
+        t.join()
+        self.assertEqual(where, [])
+        self.w.sweep()
+        self.assertEqual(where, [threading.main_thread()])
 
     def test_look_and_limit(self):
         w = self.w

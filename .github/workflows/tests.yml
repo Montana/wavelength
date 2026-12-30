@@ -27,7 +27,7 @@ jobs:
           status=0
           for part in heddle features tools protocols quic history slow send gui; do
             echo "::group::$part"
-            python -m unittest "tests.test_$part" || status=1
+            python -X faulthandler -m unittest -v "tests.test_$part" || status=1
             echo "::endgroup::"
           done
           exit $status

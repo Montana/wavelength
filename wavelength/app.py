@@ -1,4 +1,5 @@
 """Main window. Run with: python -m wavelength [file.pcap]"""
+import gc
 import os
 import re
 import signal
@@ -130,6 +131,12 @@ class MainWindow(QMainWindow):
         self.adder = QTimer(self)
         self.adder.timeout.connect(self.add_history)
         self.adder.start(5000)
+        # Python's clean-up can start on any thread, and Qt crashes when a closed window is destroyed outside the main one.
+        gc.disable()
+        self.next_sweep = 0.0
+        self.sweeper = QTimer(self)
+        self.sweeper.timeout.connect(self.sweep)
+        self.sweeper.start(5000)
         if problems:
             QTimer.singleShot(0, lambda: self.warn("Some of your settings were not loaded", "\n\n".join(problems)))
         self.tick()
@@ -464,6 +471,14 @@ class MainWindow(QMainWindow):
                 self.warn("The history was not deleted", str(e))
             self.summary.refresh(True)
 
+    def sweep(self):
+        """Clean up objects that refer to each other, such as closed windows. All other memory is freed right away."""
+        begin = time.monotonic()
+        full = begin >= self.next_sweep
+        gc.collect(2 if full else 1)
+        if full:  # Takes longer with many packets, so then it runs less often.
+            self.next_sweep = begin + max(60, 500 * (time.monotonic() - begin))
+
     def scheduled_report(self, last=False):
         try:
             path = self.schedule.check(self.engine, self.title, time.time(), last)
@@ -763,7 +778,7 @@ class MainWindow(QMainWindow):
         self.filter.style().polish(self.filter)
 
     def tick(self):
-        e = self.engine
+        e, loaded = self.engine, self.load_result  # Read first, so that the rows below include the end of the file.
         with e.lock:
             fresh, epoch = self.epoch != e.epoch, e.epoch
             new = e.snapshot(0 if fresh else self.last_no)
@@ -788,8 +803,8 @@ class MainWindow(QMainWindow):
             self.last_no = new[-1].no
         if follow and rows and self.capture.running:
             self.table.scrollToBottom()
-        if self.load_result:
-            (name, n, note), self.load_result, self.loading = self.load_result, None, None
+        if loaded:
+            (name, n, note), self.load_result, self.loading = loaded, None, None
             if n:
                 self.title, self.unsaved = name, False
                 if self.tabs.currentIndex() == SUMMARY:
@@ -1187,7 +1202,7 @@ class MainWindow(QMainWindow):
         self.player.stop()
         if self.logs_window:
             self.logs_window.stopping.set()
-        for t in (self.timer, self.slow, self.saver, self.adder, self.typing):
+        for t in (self.timer, self.slow, self.saver, self.adder, self.sweeper, self.typing):
             t.stop()
         self.awake.set(False)
         self.menubar.icon.hide()
