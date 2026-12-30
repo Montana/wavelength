@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pcap
+*.pcapng
+!samples/sample.pcap
+build/
+Wavelength.app/
+.DS_Store
+*.wav
+*keys*.txt
